@@ -13,9 +13,10 @@ export const launchesFixture: Launches = {
   results: [
     {
       id: 'launch-1',
-      sourceUrl: 'https://ll.thespacedevs.com/2.2.0/launch/launch-1/',
+      sourceUrl: 'https://ll.thespacedevs.com/2.3.0/launches/launch-1/',
       name: 'Falcon Heavy | Roman Space Telescope',
       status: {
+        id: 1,
         name: 'Go for Launch',
         abbrev: 'Go',
         description: 'T-0 confirmed by reliable sources.',
@@ -50,9 +51,10 @@ export const launchesFixture: Launches = {
     },
     {
       id: 'launch-2',
-      sourceUrl: 'https://ll.thespacedevs.com/2.2.0/launch/launch-2/',
+      sourceUrl: 'https://ll.thespacedevs.com/2.3.0/launches/launch-2/',
       name: 'Falcon 9 | Starlink Group',
       status: {
+        id: 8,
         name: 'To Be Confirmed',
         abbrev: 'TBC',
         description: 'Awaiting confirmation.',
@@ -95,7 +97,7 @@ export const eventsFixture: Events = {
   results: [
     {
       id: 1512,
-      sourceUrl: 'https://ll.thespacedevs.com/2.2.0/event/1512/',
+      sourceUrl: 'https://ll.thespacedevs.com/2.3.0/events/1512/',
       name: 'Starship Booster Static Fire',
       type: 'Static Fire',
       description: 'A booster static fire ahead of the next flight.',

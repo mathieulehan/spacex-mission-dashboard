@@ -83,6 +83,27 @@ describe('UpstreamClient', () => {
     expect(error.retryAt).toBeNull()
   })
 
+  it('reads the LL2 throttled delay from the 429 body when headers are absent', async () => {
+    // Forme observée en prod LL2 le 2026-12-06 : aucun Retry-After,
+    // le délai est dans le champ `detail` du corps JSON.
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          detail: 'Request was throttled. Expected available in 1562 seconds.',
+        }),
+        { status: 429, headers: { 'content-type': 'application/json' } },
+      ),
+    )
+    const client = new UpstreamClient(fetchMock)
+
+    const before = Date.now()
+    const error = (await client
+      .get('https://ll.thespacedevs.com/2.3.0/launches/upcoming/', schema)
+      .catch((caught: unknown) => caught)) as UpstreamError
+    expect(error).toMatchObject({ status: 502, upstreamStatus: 429 })
+    expect(error.retryAt).toBeGreaterThanOrEqual(before + 1562_000)
+  })
+
   it('rejects invalid JSON bodies', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       new Response('not json', { status: 200 }),

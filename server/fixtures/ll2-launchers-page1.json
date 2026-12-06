@@ -1,12 +1,12 @@
 {
   "count": 197,
-  "next": "https://ll.thespacedevs.com/2.2.0/launcher/?mode=detailed&limit=100&offset=100",
+  "next": "https://ll.thespacedevs.com/2.3.0/launchers/?mode=detailed&limit=100&offset=100",
   "previous": null,
   "results": [
     {
       "id": 1067,
       "serial_number": "B1067",
-      "status": "Active",
+      "status": { "id": 3, "name": "active" },
       "flights": 37,
       "successful_landings": 36,
       "attempted_landings": 37,
@@ -21,7 +21,7 @@
     {
       "id": 1061,
       "serial_number": "B1061",
-      "status": "Lost",
+      "status": { "id": 4, "name": "lost" },
       "flights": 23,
       "successful_landings": 23,
       "attempted_landings": 23,
@@ -36,7 +36,7 @@
     {
       "id": 900,
       "serial_number": "FH-1",
-      "status": "Retired",
+      "status": { "id": 1, "name": "retired" },
       "flights": 3,
       "successful_landings": 0,
       "attempted_landings": 0,
@@ -51,7 +51,7 @@
     {
       "id": 1099,
       "serial_number": "B1099",
-      "status": "Active",
+      "status": { "id": 3, "name": "active" },
       "flights": 12,
       "successful_landings": 12,
       "attempted_landings": 12,
@@ -66,7 +66,7 @@
     {
       "id": 1098,
       "serial_number": "  ",
-      "status": "Active",
+      "status": { "id": 3, "name": "active" },
       "flights": 2,
       "successful_landings": 2,
       "attempted_landings": 2,

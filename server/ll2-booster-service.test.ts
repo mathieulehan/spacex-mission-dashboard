@@ -7,6 +7,7 @@ import {
   boosterListItemSchema,
   ll2BoosterStatsSchema,
   mapBoosterStatus,
+  parseTurnAroundDays,
   toBoosterListItem,
   type LL2Launcher,
 } from './ll2-booster-service.js'
@@ -24,7 +25,7 @@ const SPACEXNOW_HTML = readFileSync(
   'utf8',
 )
 
-const LAUNCHERS_URL = 'https://ll.thespacedevs.com/2.2.0/launcher/?mode=detailed&limit=100'
+const LAUNCHERS_URL = 'https://ll.thespacedevs.com/2.3.0/launchers/?mode=detailed&limit=100'
 
 type MemoryCache = CacheStore & { entries: Map<string, unknown> }
 
@@ -50,7 +51,7 @@ function memoryCache(): MemoryCache {
 function ll2Fetch(options: { launchersStatus?: number; landingsStatus?: number } = {}): ReturnType<typeof vi.fn> {
   return vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input)
-    if (url.includes('/launcher/')) {
+    if (url.includes('/launchers/')) {
       if (options.launchersStatus && options.launchersStatus !== 200) {
         return new Response('rate limited', { status: options.launchersStatus })
       }
@@ -88,10 +89,17 @@ describe('liste des boosters LL2', () => {
     expect(stale).toBe(false)
     const launcherCalls = fetchMock.mock.calls
       .map((call) => String(call[0]))
-      .filter((url) => url.includes('/launcher/'))
+      .filter((url) => url.includes('/launchers/'))
     expect(launcherCalls).toEqual([
       LAUNCHERS_URL,
-      'https://ll.thespacedevs.com/2.2.0/launcher/?mode=detailed&limit=100&offset=100',
+      'https://ll.thespacedevs.com/2.3.0/launchers/?mode=detailed&limit=100&offset=100',
+    ])
+    // Landings : mode explicite (compteurs du launcher imbriqué), limit 100.
+    const landingCalls = fetchMock.mock.calls
+      .map((call) => String(call[0]))
+      .filter((url) => url.includes('/landings/'))
+    expect(landingCalls).toEqual([
+      'https://ll.thespacedevs.com/2.3.0/landings/?mode=normal&limit=100',
     ])
     expect(value.list).toHaveLength(7)
     const serials = (value.list ?? []).map((item) => item.serialNumber)
@@ -131,7 +139,7 @@ describe('liste des boosters LL2', () => {
     expect(bySerial('B1061')?.status).toBe('lost')
     expect(bySerial('B1058')).toMatchObject({
       type: 'Falcon 9 Block 5',
-      status: 'retired', // objet { name: "Expended" }
+      status: 'retired', // objet 2.3.0 { id, name: "expended" }
       landingRate: 84.21,
     })
     expect(bySerial('B1056')).toMatchObject({ status: 'lost', landingRate: 0 }) // destroyed
@@ -147,13 +155,35 @@ describe('liste des boosters LL2', () => {
     }
     expect(mapBoosterStatus('Active')).toBe('active')
     expect(mapBoosterStatus(null)).toBe('retired')
+    // Forme 2.3.0 : objet { id, name } en minuscules.
+    expect(mapBoosterStatus({ id: 3, name: 'active' })).toBe('active')
+    expect(mapBoosterStatus({ id: 4, name: 'lost' })).toBe('lost')
+    expect(mapBoosterStatus({ id: 2, name: 'expended' })).toBe('retired')
+    expect(mapBoosterStatus({ id: 8, name: 'N/A' })).toBe('retired')
+  })
+
+  it('parse les turnarounds ISO8601 2.3.0 en jours, sans jamais NaN', () => {
+    expect(parseTurnAroundDays('P21DT12H')).toBe(21.5)
+    expect(parseTurnAroundDays('P2W')).toBe(14)
+    expect(parseTurnAroundDays('PT38M31S')).toBeCloseTo(38 / 1440 + 31 / 86400, 10)
+    expect(parseTurnAroundDays('P40DT3H27M46S')).toBeCloseTo(
+      40 + 3 / 24 + 27 / 1440 + 46 / 86400,
+      10,
+    )
+    // Tolérance ancien format numérique (jours) et valeurs invalides.
+    expect(parseTurnAroundDays(21.5)).toBe(21.5)
+    expect(parseTurnAroundDays(null)).toBeNull()
+    expect(parseTurnAroundDays(undefined)).toBeNull()
+    expect(parseTurnAroundDays('')).toBeNull()
+    expect(parseTurnAroundDays('not-a-duration')).toBeNull()
+    expect(parseTurnAroundDays('P')).toBeNull()
   })
 
   it('ne divise jamais par zéro et ignore les launchers sans serial', () => {
     const launcher = (serial: string | null, landed: number, attempted: number) =>
       ({
         serial_number: serial,
-        status: 'Active',
+        status: { id: 3, name: 'active' },
         flights: 0,
         successful_landings: landed,
         attempted_landings: attempted,
@@ -225,13 +255,13 @@ describe('liste des boosters LL2', () => {
     expect(service.getRetryAt()).not.toBeNull()
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('ll2_boosters_dated_fallback'))
 
-    // La liste a son propre cache : un 2e appel ne recontacte pas /launcher/.
+    // La liste a son propre cache : un 2e appel ne recontacte pas /launchers/.
     const callsBefore = fetchMock.mock.calls.length
     await service.getBoosterStats()
     expect(fetchMock).toHaveBeenCalledTimes(callsBefore)
   })
 
-  it('/launcher/ en 429 ne casse pas les agrégats et ne fabrique pas de liste', async () => {
+  it('/launchers/ en 429 ne casse pas les agrégats et ne fabrique pas de liste', async () => {
     const fetchMock = ll2Fetch({ launchersStatus: 429 })
     const service = new LL2BoosterService(fetchMock as unknown as typeof fetch, memoryCache())
 

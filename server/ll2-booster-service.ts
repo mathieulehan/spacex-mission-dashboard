@@ -1,4 +1,5 @@
 import type { CacheStore } from './cache-store.js'
+import { LL2_BASE_URL, ll2Headers } from './ll2-config.js'
 import { UpstreamError } from './upstream.js'
 import {
   SPACEXNOW_BOOTSTRAP,
@@ -8,7 +9,6 @@ import {
   type BoosterStats,
 } from './stats-snapshot.js'
 
-const LL2_BASE_URL = 'https://ll.thespacedevs.com/2.2.0'
 const LL2_LANDINGS_CACHE_TTL = 60 * 60 * 1_000 // 1 heure
 const LL2_BOOSTER_LIST_CACHE_KEY = 'll2:booster-list'
 
@@ -162,8 +162,13 @@ export class LL2BoosterService {
         b.attempts++
       }
 
-      if (landing.firststage?.turn_around_time_days != null && landing.firststage.turn_around_time_days > 0) {
-        b.turnarounds.push(landing.firststage.turn_around_time_days)
+      // LL2 2.3.0 : `turn_around_time_days: number` devient
+      // `turn_around_time: string` ISO8601 (ex. "P40DT3H27M46S").
+      const turnaroundDays = parseTurnAroundDays(
+        landing.firststage?.turn_around_time,
+      )
+      if (turnaroundDays != null && turnaroundDays > 0) {
+        b.turnarounds.push(turnaroundDays)
       }
     }
 
@@ -237,7 +242,10 @@ export class LL2BoosterService {
   }
 
   private async fetchBoosterList(): Promise<BoosterListItem[]> {
-    // Le filtre query launcher_config__id=164 est ignoré en 2.2.0 : on filtre ici.
+    // LL2 2.3.0 : on garde le filtre client sur `launcher_config.name`.
+    // Le filtre serveur `launcher_config__ids=164` existe en 2.3.0
+    // (landings/launchers) mais sa parité prod n'est pas encore validée —
+    // cf. risques §5 de la cartographie research. Comportement inchangé.
     const launchers = await this.fetchAllLaunchers()
     return launchers
       .filter((launcher) => launcher.launcher_config?.name === 'Falcon 9')
@@ -247,11 +255,13 @@ export class LL2BoosterService {
 
   private async fetchAllLaunchers(): Promise<Array<LL2Launcher>> {
     const allLaunchers: Array<LL2Launcher> = []
-    let next: string | null = `${LL2_BASE_URL}/launcher/?mode=detailed&limit=100`
+    // LL2 2.3.0 : `/launcher/` -> `/launchers/` ; `mode=detailed` est
+    // requis pour recevoir `launcher_config` (absent en normal/list).
+    let next: string | null = `${LL2_BASE_URL}/launchers/?mode=detailed&limit=100`
 
     while (next) {
       const response = await this.fetchImpl(next, {
-        headers: { accept: 'application/json' },
+        headers: ll2Headers(),
       })
 
       if (!response.ok) {
@@ -273,11 +283,14 @@ export class LL2BoosterService {
 
   private async fetchAllLandings(): Promise<Array<LL2Landing>> {
     const allLandings: Array<LL2Landing> = []
-    let next: string | null = `${LL2_BASE_URL}/landings/?format=json&limit=100`
+    // LL2 2.3.0 : chemin inchangé, `mode=normal` explicite (les compteurs
+    // `flights`/`successful_landings` du launcher imbriqué n'existent
+    // qu'en modes normal/detailed). Pagination par `next`, limit max 100.
+    let next: string | null = `${LL2_BASE_URL}/landings/?mode=normal&limit=100`
 
     while (next) {
       const response = await this.fetchImpl(next, {
-        headers: { accept: 'application/json' },
+        headers: ll2Headers(),
       })
 
       if (!response.ok) {
@@ -302,12 +315,14 @@ export class LL2BoosterService {
 export type LL2BoosterStats = BoosterStats
 
 export interface LL2Landing {
-  id: string
+  // LL2 2.3.0 : `id` entier (l'interface tolérait auparavant une string).
+  id: number
   url: string
   attempt: boolean
   success: boolean | null
   description: string
-  landing_type: { id: number; name: string; abbrev: string; description: string }
+  // 2.3.0 : `landing_type` -> `type`.
+  type: { id: number; name: string; abbrev: string; description: string }
   landing_location: { id: number; name: string; abbrev: string; successful_landings: number }
   firststage: {
     id: number
@@ -320,8 +335,11 @@ export interface LL2Landing {
       details: string
       flight_proven: boolean
       serial_number: string
-      status: string
-      image_url: string
+      // 2.3.0 : objet `{ id, name }` (minuscules : active, retired…),
+      // plus une string Capitalized. Non consommé ici, toléré tel quel.
+      status: unknown
+      // 2.3.0 : `image: Image` (objet ou null), plus `image_url: string`.
+      image?: unknown
       successful_landings: number
       attempted_landings: number
       flights: number
@@ -329,7 +347,9 @@ export interface LL2Landing {
       first_launch_date: string
     }
     previous_flight_date: string | null
-    turn_around_time_days: number | null
+    // 2.3.0 : durée ISO8601 string (ex. "P40DT3H27M46S"), plus un nombre
+    // de jours. Voir parseTurnAroundDays.
+    turn_around_time: string | null
     previous_flight: unknown | null
   }
   spacecraftflight: unknown | null
@@ -345,7 +365,12 @@ export interface LL2LandingsResponse {
 export interface LL2Launcher {
   id: number
   serial_number: string | null
-  /** Chaîne ou objet `{ name, abbrev }` selon la version de l'API. */
+  /**
+   * LL2 2.3.0 : objet `{ id, name }` avec noms minuscules
+   * (active, retired, expended, lost, scrapped, converted, destroyed, N/A).
+   * On tolère encore une string (anciennes fixtures/caches) — voir
+   * `mapBoosterStatus`, qui gère les deux formes.
+   */
   status: unknown
   flights: number | null
   successful_landings: number | null
@@ -364,6 +389,39 @@ export interface LL2LaunchersResponse {
   next: string | null
   previous: string | null
   results: LL2Launcher[]
+}
+
+/**
+ * Parse un turnaround LL2 en jours (fractionnaires).
+ *
+ * 2.3.0 : chaîne ISO8601 (`P40DT3H27M46S`, `PT38M31S`, `P2W`…).
+ * Tolère aussi un nombre (ancien `turn_around_time_days`, déjà en
+ * jours) et les valeurs nulles/absentes. Retourne null si illisible —
+ * jamais NaN, pour que les agrégats restent finis.
+ */
+export function parseTurnAroundDays(
+  value: string | number | null | undefined,
+): number | null {
+  if (value == null || value === '') return null
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null
+
+  const match = value
+    .trim()
+    .match(
+      /^P(?:(\d+(?:\.\d+)?)W)?(?:(\d+(?:\.\d+)?)D)?(?:T(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?)?$/,
+    )
+  if (!match) return null
+  const [, weeks, days, hours, minutes, seconds] = match
+  if ([weeks, days, hours, minutes, seconds].every((part) => part === undefined)) {
+    return null
+  }
+  const total =
+    Number(weeks ?? 0) * 7 +
+    Number(days ?? 0) +
+    Number(hours ?? 0) / 24 +
+    Number(minutes ?? 0) / 1_440 +
+    Number(seconds ?? 0) / 86_400
+  return Number.isFinite(total) ? total : null
 }
 
 function statusLabel(status: unknown): string {

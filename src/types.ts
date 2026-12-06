@@ -365,6 +365,28 @@ export type SuccessRateByRocket = {
   rockets: RocketSuccessRate[]
 }
 
+export type PayloadDistributionCategory = {
+  label: string
+  count: number
+}
+
+export type PayloadDistribution = {
+  /** Payloads distincts agrégés — somme de chaque dimension ci-dessous. */
+  fetchedCount: number
+  /** Total annoncé par LL2 ; supérieur à fetchedCount si échantillon borné. */
+  totalInLL2: number
+  truncated: boolean
+  /** Payloads avec orbite jointe via les vols LL2 (couverture partielle). */
+  orbitKnownCount: number
+  fetchedAt: string
+  stale: boolean
+  source: 'll2' | 'fallback'
+  byOrbit: PayloadDistributionCategory[]
+  byOperator: PayloadDistributionCategory[]
+  byManufacturer: PayloadDistributionCategory[]
+  byType: PayloadDistributionCategory[]
+}
+
 export type CacheStatus = {
   sources: Array<{
     key: string

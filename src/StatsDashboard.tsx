@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { FALLBACK_STATS } from './api';
 import { formatSnapshotDate, statsSourceLabel } from './statsContract';
 import { useStatsQuery } from './useStatsQuery';
+import { PayloadDistributionPanel } from './PayloadDistribution';
 import { SuccessRateByRocketPanel } from './SuccessRateByRocket';
 import { formatStatNumber } from './utils';
 
@@ -547,6 +548,9 @@ export function StatsDashboard() {
 
           {/* ── Taux de succès par fusée (5 ans, requête indépendante) ── */}
           <SuccessRateByRocketPanel />
+
+          {/* ── Répartition des payloads (requête indépendante) ── */}
+          <PayloadDistributionPanel />
         </>
       )}
     </section>

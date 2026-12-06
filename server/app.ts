@@ -29,6 +29,7 @@ import { TursoCache } from './turso-cache.js'
 import { UpstreamClient, UpstreamError } from './upstream.js'
 import { StatsService } from './stats.js'
 import { LL2BoosterService } from './ll2-booster-service.js'
+import { PayloadDistributionService } from './payload-distribution.js'
 import { SuccessRateService } from './success-rate.js'
 import { LL2_BASE_URL, ll2Headers } from './ll2-config.js'
 
@@ -93,6 +94,10 @@ export function createApp(options: AppOptions = {}) {
     ll2BoosterService,
   )
   const successRateService = new SuccessRateService(
+    options.fetchImpl ?? fetch,
+    ll2Cache,
+  )
+  const payloadDistributionService = new PayloadDistributionService(
     options.fetchImpl ?? fetch,
     ll2Cache,
   )
@@ -167,6 +172,11 @@ export function createApp(options: AppOptions = {}) {
         label: 'LL2 success rate by rocket',
         ttlMs: 6 * 60 * 60 * 1_000,
       },
+      {
+        key: 'll2:payload-distribution',
+        label: 'LL2 payload distribution',
+        ttlMs: 6 * 60 * 60 * 1_000,
+      },
     ].map(({ key, label, ttlMs }) => {
       const entry = byKey.get(key)
       const providerRetryAt =
@@ -174,7 +184,9 @@ export function createApp(options: AppOptions = {}) {
           ? starlink.getRetryAt()
           : key === 'll2:success-rate-by-rocket'
             ? successRateService.getRetryAt()
-            : ll2RetryAt.get(key) ?? null
+            : key === 'll2:payload-distribution'
+              ? payloadDistributionService.getRetryAt()
+              : ll2RetryAt.get(key) ?? null
       const refreshAt = entry ? entry.fetchedAt + ttlMs : Date.now()
       const nextAttemptAt =
         providerRetryAt && providerRetryAt > Date.now()
@@ -312,6 +324,14 @@ export function createApp(options: AppOptions = {}) {
     '/api/stats/success-rate-by-rocket',
     route(async (_request, response) => {
       const result = await successRateService.getSuccessRateByRocket()
+      response.json(result.value)
+    }),
+  )
+
+  app.get(
+    '/api/stats/payload-distribution',
+    route(async (_request, response) => {
+      const result = await payloadDistributionService.getPayloadDistribution()
       response.json(result.value)
     }),
   )

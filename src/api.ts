@@ -9,6 +9,8 @@ import type {
   CacheStatus,
   RocketSuccessRate,
   SuccessRateByRocket,
+  PayloadDistribution,
+  PayloadDistributionCategory,
 } from './types';
 
 const BASE = '/api';
@@ -81,6 +83,59 @@ export function normalizeSuccessRateByRocket(payload: unknown): SuccessRateByRoc
 export const successRateApi = {
   getSuccessRateByRocket: async (): Promise<SuccessRateByRocket> =>
     normalizeSuccessRateByRocket(await get<unknown>('/stats/success-rate-by-rocket')),
+};
+
+// ── Répartition des payloads ──────────────────────────────────────────────────
+// Même discipline défensive : compteurs ramenés à des entiers ≥ 0, lignes
+// sans libellé ou à compteur nul écartées, jamais de NaN vers le DOM.
+
+function normalizeDistributionCategory(value: unknown): PayloadDistributionCategory | null {
+  if (!value || typeof value !== 'object') return null;
+  const row = value as Record<string, unknown>;
+  const label = typeof row.label === 'string' ? row.label.trim() : '';
+  const count = safeCount(row.count);
+  if (!label || count === 0) return null;
+  return { label, count };
+}
+
+function normalizeDistributionDimension(value: unknown): PayloadDistributionCategory[] {
+  if (!Array.isArray(value)) return [];
+  const categories = value
+    .map(normalizeDistributionCategory)
+    .filter((row): row is PayloadDistributionCategory => row !== null);
+  // Tri desc défensif (le serveur trie déjà) + fusion des doublons de libellé.
+  const merged = new Map<string, number>();
+  for (const category of categories) {
+    merged.set(category.label, (merged.get(category.label) ?? 0) + category.count);
+  }
+  return [...merged.entries()]
+    .map(([label, count]) => ({ label, count }))
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+}
+
+export function normalizePayloadDistribution(payload: unknown): PayloadDistribution {
+  if (!payload || typeof payload !== 'object') {
+    throw new Error('Contrat /api/stats/payload-distribution invalide');
+  }
+  const body = payload as Record<string, unknown>;
+  return {
+    fetchedCount: safeCount(body.fetchedCount),
+    totalInLL2: safeCount(body.totalInLL2),
+    truncated: body.truncated === true,
+    orbitKnownCount: safeCount(body.orbitKnownCount),
+    fetchedAt: typeof body.fetchedAt === 'string' ? body.fetchedAt : '',
+    stale: body.stale === true,
+    source: body.source === 'fallback' ? 'fallback' : 'll2',
+    byOrbit: normalizeDistributionDimension(body.byOrbit),
+    byOperator: normalizeDistributionDimension(body.byOperator),
+    byManufacturer: normalizeDistributionDimension(body.byManufacturer),
+    byType: normalizeDistributionDimension(body.byType),
+  };
+}
+
+export const payloadDistributionApi = {
+  getPayloadDistribution: async (): Promise<PayloadDistribution> =>
+    normalizePayloadDistribution(await get<unknown>('/stats/payload-distribution')),
 };
 
 // ── Mission API ───────────────────────────────────────────────────────────────

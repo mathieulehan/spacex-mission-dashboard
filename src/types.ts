@@ -2,12 +2,15 @@ export type Launch = {
   id: string
   sourceUrl: string
   name: string
-  status: { name: string; abbrev: string; description: string }
+  // LL2 2.3.0 : le statut porte un id numérique (3 = succès, 4 = échec,
+  // 7 = partiel, 9 = Payload Deployed). Optionnel pour tolérer le fallback
+  // embarqué et d'anciennes réponses en cache.
+  status: { id?: number; name: string; abbrev: string; description: string }
   lastUpdated: string
   net: string
   windowStart: string
   windowEnd: string
-  precision: { name: string; abbrev: string; description: string }
+  precision: { id?: number; name: string; abbrev: string; description: string }
   probability: number | null
   weatherConcerns: string | null
   holdReason: string | null

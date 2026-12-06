@@ -29,8 +29,8 @@ import { TursoCache } from './turso-cache.js'
 import { UpstreamClient, UpstreamError } from './upstream.js'
 import { StatsService } from './stats.js'
 import { LL2BoosterService } from './ll2-booster-service.js'
+import { LL2_BASE_URL, ll2Headers } from './ll2-config.js'
 
-const LL2_BASE_URL = 'https://ll.thespacedevs.com/2.2.0'
 const LL2_CACHE_TTL_MS = 10 * 60 * 1_000
 const LL2_RATE_LIMIT_FALLBACK_MS = 60 * 60 * 1_000
 
@@ -118,7 +118,7 @@ export function createApp(options: AppOptions = {}) {
       const value = await upstream.get(
         url,
         schema,
-        { headers: { accept: 'application/json' } },
+        { headers: ll2Headers() },
         LL2_CACHE_TTL_MS / 1_000,
       )
       await ll2Cache.set(cacheKey, value)
@@ -200,12 +200,13 @@ export function createApp(options: AppOptions = {}) {
   app.get(
     '/api/launches',
     route(async (_request, response) => {
-      const url = new URL(`${LL2_BASE_URL}/launch/upcoming/`)
+      // LL2 2.3.0 : `/launch/upcoming/` -> `/launches/upcoming/`, mode explicite.
+      const url = new URL(`${LL2_BASE_URL}/launches/upcoming/`)
       url.search = new URLSearchParams({
-        format: 'json',
         search: 'SpaceX',
         limit: '6',
         ordering: 'net',
+        mode: 'normal',
       }).toString()
       try {
         const launches = await getLl2(
@@ -235,7 +236,8 @@ export function createApp(options: AppOptions = {}) {
       const id = z.string().uuid().parse(request.params.id)
       const detail = await getLl2(
         `ll2:launch:${id}`,
-        `${LL2_BASE_URL}/launch/${id}/?format=json`,
+        // LL2 2.3.0 : `/launch/{id}/` -> `/launches/{id}/` (detailed d'office).
+        `${LL2_BASE_URL}/launches/${id}/`,
         ll2LaunchDetailSchema,
       )
       response.json({
@@ -248,12 +250,14 @@ export function createApp(options: AppOptions = {}) {
   app.get(
     '/api/events',
     route(async (_request, response) => {
-      const url = new URL(`${LL2_BASE_URL}/event/upcoming/`)
+      // LL2 2.3.0 : `/event/upcoming/` -> `/events/upcoming/`.
+      // `mode=normal` explicite : `last_updated` n'existe pas en mode list.
+      const url = new URL(`${LL2_BASE_URL}/events/upcoming/`)
       url.search = new URLSearchParams({
-        format: 'json',
         search: 'SpaceX',
         limit: '4',
         ordering: 'date',
+        mode: 'normal',
       }).toString()
       try {
         const events = await getLl2(

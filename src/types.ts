@@ -342,6 +342,29 @@ export type Stats = {
   dragonCargoMassDownKg?: number | null
 }
 
+export type RocketSuccessRate = {
+  rocket: string
+  successfulLaunches: number
+  failedLaunches: number
+  partialLaunches: number
+  /** Dénominateur du taux : succès + échecs + partiels (statuts 6/9 exclus). */
+  terminalLaunches: number
+  /** Pourcentage à 2 décimales ; null si aucun lancement terminal. */
+  successRate: number | null
+  inFlightLaunches: number
+  payloadDeployedLaunches: number
+}
+
+export type SuccessRateByRocket = {
+  windowYears: number
+  windowStart: string
+  windowEnd: string
+  fetchedAt: string
+  stale: boolean
+  source: 'll2' | 'fallback'
+  rockets: RocketSuccessRate[]
+}
+
 export type CacheStatus = {
   sources: Array<{
     key: string

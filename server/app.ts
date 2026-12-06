@@ -29,6 +29,7 @@ import { TursoCache } from './turso-cache.js'
 import { UpstreamClient, UpstreamError } from './upstream.js'
 import { StatsService } from './stats.js'
 import { LL2BoosterService } from './ll2-booster-service.js'
+import { SuccessRateService } from './success-rate.js'
 import { LL2_BASE_URL, ll2Headers } from './ll2-config.js'
 
 const LL2_CACHE_TTL_MS = 10 * 60 * 1_000
@@ -90,6 +91,10 @@ export function createApp(options: AppOptions = {}) {
     options.fetchImpl ?? fetch,
     ll2Cache,
     ll2BoosterService,
+  )
+  const successRateService = new SuccessRateService(
+    options.fetchImpl ?? fetch,
+    ll2Cache,
   )
   const ll2RetryAt = new Map<string, number>()
 
@@ -157,12 +162,19 @@ export function createApp(options: AppOptions = {}) {
         label: 'Space-Track Starlink',
         ttlMs: 2 * 60 * 60 * 1_000,
       },
+      {
+        key: 'll2:success-rate-by-rocket',
+        label: 'LL2 success rate by rocket',
+        ttlMs: 6 * 60 * 60 * 1_000,
+      },
     ].map(({ key, label, ttlMs }) => {
       const entry = byKey.get(key)
       const providerRetryAt =
         key === 'spacetrack:starlink'
           ? starlink.getRetryAt()
-          : ll2RetryAt.get(key) ?? null
+          : key === 'll2:success-rate-by-rocket'
+            ? successRateService.getRetryAt()
+            : ll2RetryAt.get(key) ?? null
       const refreshAt = entry ? entry.fetchedAt + ttlMs : Date.now()
       const nextAttemptAt =
         providerRetryAt && providerRetryAt > Date.now()
@@ -293,6 +305,14 @@ export function createApp(options: AppOptions = {}) {
     route(async (_request, response) => {
       const stats = await statsService.getStats()
       response.json({ ...stats.value, stale: stats.stale })
+    }),
+  )
+
+  app.get(
+    '/api/stats/success-rate-by-rocket',
+    route(async (_request, response) => {
+      const result = await successRateService.getSuccessRateByRocket()
+      response.json(result.value)
     }),
   )
 

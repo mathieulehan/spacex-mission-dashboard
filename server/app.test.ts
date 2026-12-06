@@ -468,6 +468,42 @@ describe('fresh mission data API', () => {
     expect(response.body.error.code).toBe('UPSTREAM_INVALID_SHAPE')
   })
 
+  it('serves the dated fallback for success rate when LL2 throttles (429)', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          detail: 'Request was throttled. Expected available in 600 seconds.',
+        }),
+        { status: 429, headers: { 'content-type': 'application/json' } },
+      ),
+    )
+    const app = createApp({ fetchImpl: fetchMock, starlinkCachePath: null, ll2CachePath: null })
+
+    const response = await request(app)
+      .get('/api/stats/success-rate-by-rocket')
+      .expect(200)
+    expect(response.body).toMatchObject({
+      windowYears: 5,
+      stale: true,
+      source: 'fallback',
+    })
+    expect(Array.isArray(response.body.rockets)).toBe(true)
+    for (const rocket of response.body.rockets) {
+      expect(Number.isFinite(rocket.successRate ?? 0)).toBe(true)
+      expect(rocket.terminalLaunches).toBe(
+        rocket.successfulLaunches + rocket.failedLaunches + rocket.partialLaunches,
+      )
+    }
+
+    const cacheStatus = await request(app).get('/api/cache').expect(200)
+    const source = cacheStatus.body.sources.find(
+      (entry: { key: string }) => entry.key === 'll2:success-rate-by-rocket',
+    )
+    expect(source).toBeTruthy()
+    expect(source.nextAttemptReason).toBe('LL2 rate-limit window')
+    expect(Date.parse(source.nextAttemptAt)).toBeGreaterThan(Date.now())
+  })
+
   it('backs off after a Space-Track cooldown response', async () => {
     const fetchMock = createSpaceTrackFetchMock(
       () => new Response('Download cooldown active', { status: 403 }),

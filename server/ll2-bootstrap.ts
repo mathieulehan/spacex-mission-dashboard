@@ -85,27 +85,3 @@ export const LL2_BOOTSTRAP_LAUNCHES = {
     },
   ],
 }
-export const LL2_BOOTSTRAP_EVENTS = {
-  total: 1,
-  stale: true,
-  sampled: true,
-  results: [
-    {
-      id: 1512,
-      sourceUrl: 'https://ll.thespacedevs.com/2.2.0/event/1512/?format=json',
-      name: 'SpaceX Starship Booster B21 Static Fire',
-      type: 'Static Fire',
-      description:
-        'Booster 21 static fire in preparation for Starship Flight 14.',
-      date: '2026-08-28T18:10:00Z',
-      precision: 'Minute',
-      location: 'Starbase Texas',
-      webcastLive: false,
-      videoUrl: 'https://www.youtube.com/watch?v=-aO71pL3oZQ',
-      newsUrl: null,
-      imageUrl:
-        'https://thespacedevs-prod.nyc3.digitaloceanspaces.com/media/images/supeheavy_boost_image_20260828161901.jpeg',
-      lastUpdated: '2026-08-28T19:41:11Z',
-    },
-  ],
-}

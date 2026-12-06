@@ -269,21 +269,52 @@ export const successRateByRocketSchema = z.object({
   rockets: z.array(rocketSuccessRateSchema),
 })
 
-// Snapshot de secours embarqué : volontairement VIDE et daté. La prod LL2
-// était throttlée (429, quota anonyme) pendant le développement du 2026-12-06
-// et lldev est un bac à sable trop pauvre pour en tirer des taux honnêtes :
-// on préfère un état vide explicite à des chiffres inventés. Au premier
-// refresh réussi, le cache (6 h) prend le relais ; ce snapshot n'est servi
-// que sans cache ni réponse amont, toujours étiqueté « fallback ».
-const BOOTSTRAP_FETCHED_AT = '2026-12-06T00:00:00.000Z'
+// Snapshot de secours embarqué : relevé prod réel du 2026-12-06
+// (GET /api/stats/success-rate-by-rocket sur Render, source « ll2 »,
+// fetchedAt 2026-12-06T21:19:53.219Z), jamais lldev. Servi uniquement sans
+// cache ni réponse amont, toujours étiqueté « fallback »/stale ; au
+// premier refresh réussi, le cache (6 h) prend le relais. Fenêtre
+// glissante de 5 ans au moment du relevé.
+const BOOTSTRAP_FETCHED_AT = '2026-12-06T21:19:53.219Z'
 export const SUCCESS_RATE_BOOTSTRAP: SuccessRateByRocketPayload = {
   windowYears: SUCCESS_RATE_WINDOW_YEARS,
-  windowStart: '2021-12-06T00:00:00.000Z',
-  windowEnd: BOOTSTRAP_FETCHED_AT,
+  windowStart: '2021-12-06T21:19:53.219Z',
+  windowEnd: '2026-12-06T21:19:53.219Z',
   fetchedAt: BOOTSTRAP_FETCHED_AT,
   stale: true,
   source: 'fallback',
-  rockets: [],
+  rockets: [
+    {
+      rocket: 'Falcon 9',
+      successfulLaunches: 578,
+      failedLaunches: 1,
+      partialLaunches: 0,
+      terminalLaunches: 579,
+      successRate: 99.83,
+      inFlightLaunches: 0,
+      payloadDeployedLaunches: 0,
+    },
+    {
+      rocket: 'Starship',
+      successfulLaunches: 10,
+      failedLaunches: 4,
+      partialLaunches: 1,
+      terminalLaunches: 15,
+      successRate: 66.67,
+      inFlightLaunches: 0,
+      payloadDeployedLaunches: 0,
+    },
+    {
+      rocket: 'Falcon Heavy',
+      successfulLaunches: 11,
+      failedLaunches: 0,
+      partialLaunches: 0,
+      terminalLaunches: 11,
+      successRate: 100,
+      inFlightLaunches: 0,
+      payloadDeployedLaunches: 0,
+    },
+  ],
 }
 
 /** Délai de retry d'un 429 LL2 : header sinon corps (« available in N seconds »). */

@@ -2,6 +2,8 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { FALLBACK_STATS } from './api';
 import { formatSnapshotDate, statsSourceLabel } from './statsContract';
 import { useStatsQuery } from './useStatsQuery';
+import { SuccessRateByRocketPanel } from './SuccessRateByRocket';
+import { formatStatNumber } from './utils';
 
 // Au-delà de ce délai sans réponse, on affiche le snapshot daté plutôt que
 // de laisser un loading sans fin (cold start Render + retries React Query).
@@ -14,23 +16,6 @@ const LOADING_TIMEOUT_MS = 9_000;
 // rendu, sans état intermédiaire. Invariant : valeur affichée == /api/stats.
 // Conséquence : prefers-reduced-motion est respecté par construction
 // (aucune animation JS à désactiver ; le CSS ci-dessous couvre le décoratif).
-
-const numberFormatters = new Map<number, Intl.NumberFormat>();
-
-/** Formate en fr-FR : virgule décimale et séparateur de milliers. */
-function formatStatNumber(value: number, decimals: number): string {
-  // Dernière ligne de défense : jamais de NaN / Infinity dans le DOM.
-  if (!Number.isFinite(value)) return '—';
-  let formatter = numberFormatters.get(decimals);
-  if (!formatter) {
-    formatter = new Intl.NumberFormat('fr-FR', {
-      minimumFractionDigits: decimals,
-      maximumFractionDigits: decimals,
-    });
-    numberFormatters.set(decimals, formatter);
-  }
-  return formatter.format(value);
-}
 
 // Les taux sont affichés avec 2 décimales ; les volumes restent entiers.
 const formatRate = (rate: number) => formatStatNumber(rate, 2);
@@ -559,6 +544,9 @@ export function StatsDashboard() {
               </span>
             </div>
           </div>
+
+          {/* ── Taux de succès par fusée (5 ans, requête indépendante) ── */}
+          <SuccessRateByRocketPanel />
         </>
       )}
     </section>

@@ -4,6 +4,7 @@ import {
   classifyLaunchStatus,
   computeSuccessRateByRocket,
   SuccessRateService,
+  successRateByRocketSchema,
   successRateWindow,
   SUCCESS_RATE_BOOTSTRAP,
   type SuccessRateLaunchInput,
@@ -254,6 +255,59 @@ describe('successRateWindow', () => {
   })
 })
 
+describe('SUCCESS_RATE_BOOTSTRAP', () => {
+  it('snapshot prod réel du 2026-12-06 : contrat zod valide, totaux et taux cohérents', () => {
+    expect(successRateByRocketSchema.parse(SUCCESS_RATE_BOOTSTRAP)).toEqual(
+      SUCCESS_RATE_BOOTSTRAP,
+    )
+    expect(SUCCESS_RATE_BOOTSTRAP).toMatchObject({
+      windowYears: 5,
+      windowStart: '2021-12-06T21:19:53.219Z',
+      windowEnd: '2026-12-06T21:19:53.219Z',
+      fetchedAt: '2026-12-06T21:19:53.219Z',
+      stale: true,
+      source: 'fallback',
+    })
+    expect(SUCCESS_RATE_BOOTSTRAP.rockets).toEqual([
+      {
+        rocket: 'Falcon 9',
+        successfulLaunches: 578,
+        failedLaunches: 1,
+        partialLaunches: 0,
+        terminalLaunches: 579,
+        successRate: 99.83,
+        inFlightLaunches: 0,
+        payloadDeployedLaunches: 0,
+      },
+      {
+        rocket: 'Starship',
+        successfulLaunches: 10,
+        failedLaunches: 4,
+        partialLaunches: 1,
+        terminalLaunches: 15,
+        successRate: 66.67,
+        inFlightLaunches: 0,
+        payloadDeployedLaunches: 0,
+      },
+      {
+        rocket: 'Falcon Heavy',
+        successfulLaunches: 11,
+        failedLaunches: 0,
+        partialLaunches: 0,
+        terminalLaunches: 11,
+        successRate: 100,
+        inFlightLaunches: 0,
+        payloadDeployedLaunches: 0,
+      },
+    ])
+    for (const rocket of SUCCESS_RATE_BOOTSTRAP.rockets) {
+      expect(rocket.terminalLaunches).toBe(
+        rocket.successfulLaunches + rocket.failedLaunches + rocket.partialLaunches,
+      )
+    }
+  })
+})
+
 describe('SuccessRateService', () => {
   beforeEach(() => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined)
@@ -310,6 +364,14 @@ describe('SuccessRateService', () => {
     expect(first.stale).toBe(true)
     expect(first.value.source).toBe('fallback')
     expect(first.value.rockets).toEqual(SUCCESS_RATE_BOOTSTRAP.rockets)
+    expect(first.value.rockets).toHaveLength(3)
+    expect(first.value.rockets[0]).toMatchObject({
+      rocket: 'Falcon 9',
+      successfulLaunches: 578,
+      terminalLaunches: 579,
+      successRate: 99.83,
+    })
+    expect(first.value.fetchedAt).toBe(SUCCESS_RATE_BOOTSTRAP.fetchedAt)
     expect(first.value.rockets.every((r) => !Number.isNaN(r.successRate ?? 0))).toBe(true)
     // Le délai lu dans le corps du 429 (« available in 120 seconds ») borne le cooldown.
     expect(service.getRetryAt()).toBeGreaterThan(Date.now())

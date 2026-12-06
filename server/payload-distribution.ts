@@ -203,26 +203,101 @@ export const payloadDistributionSchema = z.object({
   byType: z.array(payloadCategorySchema),
 })
 
-// Snapshot de secours embarqué : volontairement VIDE et daté. La prod LL2
-// était throttlée (429, quota anonyme) pendant le développement du
-// 2026-12-06 et lldev est un bac à sable trop pauvre pour en tirer des
-// comptes honnêtes : on préfère un état vide explicite à des chiffres
-// inventés. Au premier refresh réussi, le cache (6 h) prend le relais ; ce
-// snapshot n'est servi que sans cache ni réponse amont, toujours étiqueté
-// « fallback ».
-const BOOTSTRAP_FETCHED_AT = '2026-12-06T00:00:00.000Z'
+// Snapshot de secours embarqué : relevé prod réel du 2026-12-06
+// (GET /api/stats/payload-distribution sur Render, source « ll2 »,
+// fetchedAt 2026-12-06T21:20:35.837Z : 52 payloads,
+// orbite connue pour 51), jamais lldev. Servi uniquement sans cache ni
+// réponse amont, toujours étiqueté « fallback »/stale ; au premier
+// refresh réussi, le cache (6 h) prend le relais.
+const BOOTSTRAP_FETCHED_AT = '2026-12-06T21:20:35.837Z'
 export const PAYLOAD_DISTRIBUTION_BOOTSTRAP: PayloadDistributionPayload = {
-  fetchedCount: 0,
-  totalInLL2: 0,
+  fetchedCount: 52,
+  totalInLL2: 52,
   truncated: false,
-  orbitKnownCount: 0,
+  orbitKnownCount: 51,
   fetchedAt: BOOTSTRAP_FETCHED_AT,
   stale: true,
   source: 'fallback',
-  byOrbit: [],
-  byOperator: [],
-  byManufacturer: [],
-  byType: [],
+  byOrbit: [
+    { label: 'Lunar Orbit', count: 15 },
+    { label: 'Sun-Synchronous Orbit', count: 12 },
+    { label: 'Low Earth Orbit', count: 9 },
+    { label: 'Geostationary Transfer Orbit', count: 4 },
+    { label: 'Geostationary Orbit', count: 3 },
+    { label: 'Mars Orbit', count: 2 },
+    { label: 'Sun-Earth L2', count: 2 },
+    { label: 'Asteroid', count: 1 },
+    { label: 'Elliptical Orbit', count: 1 },
+    { label: 'Heliocentric N/A', count: 1 },
+    { label: 'Inconnu', count: 1 },
+    { label: 'Lunar Impactor', count: 1 },
+  ],
+  byOperator: [
+    { label: 'European Space Agency', count: 8 },
+    { label: 'National Aeronautics and Space Administration', count: 8 },
+    { label: 'China National Space Administration', count: 4 },
+    { label: 'Indian Space Research Organization', count: 4 },
+    { label: 'Soviet Space Program', count: 4 },
+    { label: 'Intelsat', count: 3 },
+    { label: 'Northrop Grumman Space Systems', count: 3 },
+    { label: 'Varda Space Industries', count: 3 },
+    { label: 'ispace', count: 2 },
+    { label: 'Viasat', count: 2 },
+    { label: 'Airbus Defence and Space', count: 1 },
+    { label: 'European Organisation for the Exploitation of Meteorological Satellites', count: 1 },
+    { label: 'Firefly Aerospace', count: 1 },
+    { label: 'Intuitive Machines', count: 1 },
+    { label: 'Japan Aerospace Exploration Agency', count: 1 },
+    { label: 'Katalyst Space', count: 1 },
+    { label: 'NASA Goddard Space Flight Center', count: 1 },
+    { label: 'National Center of Space Research', count: 1 },
+    { label: 'Russian Federal Space Agency (ROSCOSMOS)', count: 1 },
+    { label: 'SpaceX', count: 1 },
+    { label: 'Voyager Technologies', count: 1 },
+  ],
+  byManufacturer: [
+    { label: 'Airbus Defence and Space', count: 5 },
+    { label: 'China Aerospace Science and Technology Corporation', count: 4 },
+    { label: 'Indian Space Research Organization', count: 4 },
+    { label: 'Northrop Grumman Space Systems', count: 4 },
+    { label: 'NPO Lavochkin', count: 4 },
+    { label: 'Thales Alenia Space', count: 4 },
+    { label: 'Varda Space Industries', count: 3 },
+    { label: 'Astrium Satellites', count: 2 },
+    { label: 'Boeing', count: 2 },
+    { label: 'ispace', count: 2 },
+    { label: 'Lockheed Martin', count: 2 },
+    { label: 'NASA Goddard Space Flight Center', count: 2 },
+    { label: 'Rocket Lab', count: 2 },
+    { label: 'Energia', count: 1 },
+    { label: 'Fairchild Space and Electronics Division', count: 1 },
+    { label: 'Firefly Aerospace', count: 1 },
+    { label: 'Hughes', count: 1 },
+    { label: 'Intuitive Machines', count: 1 },
+    { label: 'Jet Propulsion Laboratory', count: 1 },
+    { label: 'Katalyst Space', count: 1 },
+    { label: 'Mitsubishi Electric Corporation', count: 1 },
+    { label: 'OHB System', count: 1 },
+    { label: 'Space Systems/Loral', count: 1 },
+    { label: 'SpaceX', count: 1 },
+    { label: 'Voyager Technologies', count: 1 },
+  ],
+  byType: [
+    { label: 'Lunar Lander', count: 14 },
+    { label: 'Earth Observation Satellite', count: 10 },
+    { label: 'In-Orbit Servicing', count: 5 },
+    { label: 'Re-Entry Demonstrator', count: 4 },
+    { label: 'Orbiter', count: 3 },
+    { label: 'Space Telescope', count: 3 },
+    { label: 'Technology Demonstrator', count: 3 },
+    { label: 'Communication', count: 2 },
+    { label: 'Sample Ascender', count: 2 },
+    { label: 'Unknown', count: 2 },
+    { label: 'Earth Science', count: 1 },
+    { label: 'Probe', count: 1 },
+    { label: 'Solar Physics', count: 1 },
+    { label: 'Space Tug', count: 1 },
+  ],
 }
 
 /** Délai de retry d'un 429 LL2 : header sinon corps (« available in N seconds »). */

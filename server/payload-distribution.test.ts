@@ -3,6 +3,7 @@ import type { CacheStore } from './cache-store.js'
 import {
   computePayloadDistribution,
   PayloadDistributionService,
+  payloadDistributionSchema,
   PAYLOAD_DISTRIBUTION_BOOTSTRAP,
   type PayloadDistributionInput,
 } from './payload-distribution.js'
@@ -209,6 +210,35 @@ describe('computePayloadDistribution', () => {
   })
 })
 
+describe('PAYLOAD_DISTRIBUTION_BOOTSTRAP', () => {
+  it('snapshot prod réel du 2026-12-06 : contrat zod valide, chaque dimension somme à 52', () => {
+    expect(payloadDistributionSchema.parse(PAYLOAD_DISTRIBUTION_BOOTSTRAP)).toEqual(
+      PAYLOAD_DISTRIBUTION_BOOTSTRAP,
+    )
+    expect(PAYLOAD_DISTRIBUTION_BOOTSTRAP).toMatchObject({
+      fetchedCount: 52,
+      totalInLL2: 52,
+      truncated: false,
+      orbitKnownCount: 51,
+      fetchedAt: '2026-12-06T21:20:35.837Z',
+      stale: true,
+      source: 'fallback',
+    })
+    assertSums(PAYLOAD_DISTRIBUTION_BOOTSTRAP, 52)
+    expect(PAYLOAD_DISTRIBUTION_BOOTSTRAP.byOrbit[0]).toEqual({
+      label: 'Lunar Orbit',
+      count: 15,
+    })
+    expect(
+      PAYLOAD_DISTRIBUTION_BOOTSTRAP.byOrbit.find((c) => c.label === 'Inconnu')?.count,
+    ).toBe(1)
+    expect(PAYLOAD_DISTRIBUTION_BOOTSTRAP.byType[0]).toEqual({
+      label: 'Lunar Lander',
+      count: 14,
+    })
+  })
+})
+
 describe('PayloadDistributionService', () => {
   beforeEach(() => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -295,7 +325,9 @@ describe('PayloadDistributionService', () => {
 
     const callsAfterFirst = fetchImpl.mock.calls.length
     const second = await service.getPayloadDistribution()
-    expect(second.value.fetchedCount).toBe(0)
+    // Le cooldown sert toujours le snapshot embarqué (52 payloads prod).
+    expect(second.value).toEqual(PAYLOAD_DISTRIBUTION_BOOTSTRAP)
+    expect(second.value.fetchedCount).toBe(52)
     expect(fetchImpl.mock.calls.length).toBe(callsAfterFirst)
   })
 
@@ -327,7 +359,10 @@ describe('PayloadDistributionService', () => {
         source: 'll2',
         stale: false,
         fetchedAt: new Date(Date.now() - 7 * 60 * 60 * 1_000).toISOString(),
+        byOrbit: [{ label: 'LEO', count: 4 }],
         byOperator: [{ label: 'SpaceX', count: 4 }],
+        byManufacturer: [{ label: 'SpaceX', count: 4 }],
+        byType: [{ label: 'Communications Satellite', count: 4 }],
       },
       fetchedAt: Date.now() - 7 * 60 * 60 * 1_000,
     })

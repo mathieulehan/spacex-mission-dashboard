@@ -11,7 +11,6 @@ import { z, type ZodType } from 'zod'
 import type { CacheStore } from './cache-store.js'
 import { DiskCache } from './disk-cache.js'
 import {
-  LL2_BOOTSTRAP_EVENTS,
   LL2_BOOTSTRAP_LAUNCHES,
 } from './ll2-bootstrap.js'
 import {
@@ -34,7 +33,19 @@ import { SuccessRateService } from './success-rate.js'
 import { LL2_BASE_URL, ll2Headers } from './ll2-config.js'
 
 const LL2_CACHE_TTL_MS = 10 * 60 * 1_000
+/** TTL court pour une réponse vide (count===0) : un événement fraîchement créé
+ * chez LL2 ne doit pas rester invisible pendant le TTL plein de 10 min. */
+const LL2_EMPTY_CACHE_TTL_MS = 60 * 1_000
 const LL2_RATE_LIMIT_FALLBACK_MS = 60 * 60 * 1_000
+
+function hasZeroCount(value: unknown): boolean {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'count' in value &&
+    (value as { count: unknown }).count === 0
+  )
+}
 
 type AppOptions = {
   fetchImpl?: typeof fetch
@@ -107,9 +118,14 @@ export function createApp(options: AppOptions = {}) {
     cacheKey: string,
     url: string,
     schema: ZodType<T>,
+    options: { emptyTtlMs?: number } = {},
   ): Promise<{ value: T; stale: boolean }> {
     const cached = await ll2Cache.get(cacheKey, schema)
-    if (cached && Date.now() - cached.fetchedAt < LL2_CACHE_TTL_MS) {
+    const cachedTtlMs =
+      cached && options.emptyTtlMs !== undefined && hasZeroCount(cached.value)
+        ? options.emptyTtlMs
+        : LL2_CACHE_TTL_MS
+    if (cached && Date.now() - cached.fetchedAt < cachedTtlMs) {
       return { value: cached.value, stale: false }
     }
     const retryAt = ll2RetryAt.get(cacheKey)
@@ -129,7 +145,11 @@ export function createApp(options: AppOptions = {}) {
         url,
         schema,
         { headers: ll2Headers() },
-        LL2_CACHE_TTL_MS / 1_000,
+        // Cache mémoire upstream : pour une route à TTL du vide court
+        // (events), tout fetch y est mis en cache 60 s — pas seulement les
+        // réponses vides. Impact quasi nul : le cache disque/Turso devant
+        // (getLl2 ci-dessus) reste la source de fraîcheur à 10 min.
+        (options.emptyTtlMs ?? LL2_CACHE_TTL_MS) / 1_000,
       )
       await ll2Cache.set(cacheKey, value)
       ll2RetryAt.delete(cacheKey)
@@ -245,7 +265,7 @@ export function createApp(options: AppOptions = {}) {
           results: launches.value.results.map(normalizeLaunch),
         })
       } catch (error) {
-        if (error instanceof UpstreamError && error.message.includes('429')) {
+        if (error instanceof UpstreamError && error.upstreamStatus === 429) {
           response.json(LL2_BOOTSTRAP_LAUNCHES)
           return
         }
@@ -283,25 +303,20 @@ export function createApp(options: AppOptions = {}) {
         ordering: 'date',
         mode: 'normal',
       }).toString()
-      try {
-        const events = await getLl2(
-          'll2:events',
-          url.toString(),
-          ll2EventsSchema,
-        )
-        response.json({
-          total: events.value.count,
-          stale: events.stale,
-          sampled: false,
-          results: events.value.results.map(normalizeEvent),
-        })
-      } catch (error) {
-        if (error instanceof UpstreamError && error.message.includes('429')) {
-          response.json(LL2_BOOTSTRAP_EVENTS)
-          return
-        }
-        throw error
-      }
+      // Sans cache, un 429 (ou tout échec amont) remonte en erreur (502) :
+      // le snapshot bootstrap daté ne doit jamais être servi comme « à venir ».
+      const events = await getLl2(
+        'll2:events',
+        url.toString(),
+        ll2EventsSchema,
+        { emptyTtlMs: LL2_EMPTY_CACHE_TTL_MS },
+      )
+      response.json({
+        total: events.value.count,
+        stale: events.stale,
+        sampled: false,
+        results: events.value.results.map(normalizeEvent),
+      })
     }),
   )
 

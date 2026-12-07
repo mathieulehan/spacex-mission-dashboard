@@ -39,11 +39,11 @@ class FakeIntersectionObserver {
   }
 }
 
-function renderNav() {
+function renderNav(props: { eventsVisible?: boolean } = {}) {
   return render(
     <>
       {ITEMS.map((item) => <section id={item.id} key={item.id} />)}
-      <MobileNav />
+      <MobileNav {...props} />
     </>,
   )
 }
@@ -128,6 +128,46 @@ describe('MobileNav', () => {
     await user.keyboard('{Enter}')
     expect(links[3]).toHaveAttribute('aria-current', 'page')
     expect(document.activeElement).toBe(document.getElementById('data-status'))
+  })
+
+  it('hides the events entry when the events section is hidden', () => {
+    renderNav({ eventsVisible: false })
+
+    const links = navLinks()
+    expect(links).toHaveLength(3)
+    expect(links.map((link) => link.getAttribute('href'))).toEqual([
+      '#manifest',
+      '#starlink',
+      '#data-status',
+    ])
+    expect(screen.queryByRole('link', { name: /Événements/ })).not.toBeInTheDocument()
+  })
+
+  it('re-subscribes the scroll spy without events and falls back to manifest', () => {
+    vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver as unknown as typeof IntersectionObserver)
+    const { rerender } = renderNav()
+
+    act(() => FakeIntersectionObserver.instances[0].emit(document.getElementById('events')!))
+    expect(navLinks()[1]).toHaveAttribute('aria-current', 'page')
+
+    rerender(
+      <>
+        {ITEMS.map((item) => <section id={item.id} key={item.id} />)}
+        <MobileNav eventsVisible={false} />
+      </>,
+    )
+
+    const observer = FakeIntersectionObserver.instances.at(-1)!
+    expect(observer).not.toBe(FakeIntersectionObserver.instances[0])
+    expect(observer.observed.map((section) => section.id)).toEqual([
+      'manifest',
+      'starlink',
+      'data-status',
+    ])
+    const links = navLinks()
+    expect(links).toHaveLength(3)
+    expect(links[0]).toHaveAttribute('aria-current', 'page')
+    expect(links.filter((link) => link.hasAttribute('aria-current'))).toHaveLength(1)
   })
 
   it('is hidden on desktop and reserves safe-area and touch-target space on mobile', () => {

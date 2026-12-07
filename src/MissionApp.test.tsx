@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FALLBACK_STATS, missionApi, statsApi } from './api'
 import MissionApp from './MissionApp'
+import type { Events } from './types'
 import {
   cacheStatusFixture,
   eventsFixture,
@@ -204,5 +205,97 @@ describe('MissionApp', () => {
     expect(mobileNav).toBeInTheDocument()
     expect(mobileNav).toBeVisible()
     expect(within(mobileNav).getAllByRole('link')).toHaveLength(4)
+  })
+
+  it('hides the events section and its nav entries on a fresh empty response', async () => {
+    vi.mocked(missionApi.events).mockResolvedValue({
+      total: 0,
+      stale: false,
+      sampled: false,
+      results: [],
+    })
+    renderApp()
+
+    // Attendre que l'app soit résolue (événements inclus) avant d'asserter l'absence.
+    expect(await screen.findByText('8,100')).toBeInTheDocument()
+
+    expect(document.querySelector('section#events')).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Upcoming events' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Aucun événement à venir/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Events' })).not.toBeInTheDocument()
+    const mobileNav = screen.getByRole('navigation', { name: 'Navigation principale' })
+    expect(within(mobileNav).queryByRole('link', { name: 'Événements' })).not.toBeInTheDocument()
+    expect(within(mobileNav).getAllByRole('link')).toHaveLength(3)
+    // Les autres sections restent rendues (le trou « 02 » est accepté).
+    expect(screen.getByRole('heading', { name: 'Mission manifest' })).toBeInTheDocument()
+  })
+
+  const staleEmptyCases: Array<{ label: string; payload: Events; notice: string }> = [
+    {
+      label: 'stale',
+      payload: { total: 0, stale: true, sampled: false, results: [] },
+      notice: 'Using the last successful LL2 event response stored on disk.',
+    },
+    {
+      label: 'sampled',
+      payload: { total: 0, stale: true, sampled: true, results: [] },
+      notice: 'Using the bundled LL2 event snapshot until a live request succeeds.',
+    },
+  ]
+  it.each(staleEmptyCases)('keeps a distinct, retryable state on a $label empty response', async ({ payload, notice }) => {
+    const user = userEvent.setup()
+    vi.mocked(missionApi.events).mockResolvedValue(payload)
+    renderApp()
+
+    expect(await screen.findByRole('heading', { name: 'Upcoming events' })).toBeInTheDocument()
+    expect(await screen.findByText(notice)).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Données pas à jour : aucun événement à venir dans la dernière réponse reçue.',
+      ),
+    ).toBeInTheDocument()
+    // La section et ses entrées de nav restent visibles : jamais d'ancre morte.
+    expect(screen.getByRole('link', { name: 'Events' })).toBeInTheDocument()
+    const mobileNav = screen.getByRole('navigation', { name: 'Navigation principale' })
+    expect(within(mobileNav).getByRole('link', { name: 'Événements' })).toBeInTheDocument()
+
+    const callsBefore = vi.mocked(missionApi.events).mock.calls.length
+    await user.click(screen.getByRole('button', { name: 'Réessayer' }))
+    await waitFor(() =>
+      expect(vi.mocked(missionApi.events).mock.calls.length).toBeGreaterThan(callsBefore),
+    )
+  })
+
+  it('keeps the events skeleton and nav entries while loading', async () => {
+    vi.mocked(missionApi.events).mockImplementation(() => new Promise(() => {}))
+    renderApp()
+
+    expect(await screen.findByRole('heading', { name: 'Upcoming events' })).toBeInTheDocument()
+    expect(screen.getAllByLabelText('Chargement des données').length).toBeGreaterThan(0)
+    expect(screen.getByRole('link', { name: 'Events' })).toBeInTheDocument()
+    const mobileNav = screen.getByRole('navigation', { name: 'Navigation principale' })
+    expect(within(mobileNav).getAllByRole('link')).toHaveLength(4)
+  })
+
+  it('keeps the events error state and nav entries on failure', async () => {
+    vi.mocked(missionApi.events).mockRejectedValue(new Error('LL2 events unavailable'))
+    renderApp()
+
+    expect(await screen.findByText('LL2 events unavailable', undefined, { timeout: 3_000 })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Upcoming events' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Events' })).toBeInTheDocument()
+    const mobileNav = screen.getByRole('navigation', { name: 'Navigation principale' })
+    expect(within(mobileNav).getByRole('link', { name: 'Événements' })).toBeInTheDocument()
+  })
+
+  it('labels the section as the LL2 events calendar, not SpaceX launches', async () => {
+    renderApp()
+
+    expect(
+      await screen.findByText(/Launch Library 2 events involving SpaceX/),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText('Static fires, mission milestones, and other SpaceX activity.'),
+    ).not.toBeInTheDocument()
   })
 })

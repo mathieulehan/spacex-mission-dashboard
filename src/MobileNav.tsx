@@ -115,16 +115,19 @@ function focusSection(id: string) {
   section.addEventListener('blur', restoreTabIndex)
 }
 
-export default function MobileNav() {
+export default function MobileNav({ eventsVisible = true }: { eventsVisible?: boolean }) {
   const [activeId, setActiveId] = useState(initialSection)
+  const visibleItems = NAV_ITEMS.filter((item) => eventsVisible || item.id !== 'events')
+  const visibleIds = visibleItems.map((item) => item.id).join(',')
 
   useEffect(() => {
     // jsdom and older browsers have no IntersectionObserver: keep the hash-based default.
     if (typeof IntersectionObserver === 'undefined') return
 
-    const sections = NAV_ITEMS.map((item) => document.getElementById(item.id)).filter(
-      (section): section is HTMLElement => section !== null,
-    )
+    const ids = visibleIds.split(',')
+    const sections = NAV_ITEMS.filter((item) => ids.includes(item.id))
+      .map((item) => document.getElementById(item.id))
+      .filter((section): section is HTMLElement => section !== null)
     if (sections.length === 0) return
 
     const observer = new IntersectionObserver(
@@ -140,7 +143,8 @@ export default function MobileNav() {
 
     sections.forEach((section) => observer.observe(section))
     return () => observer.disconnect()
-  }, [])
+    // Relancer l'observer quand la liste visible change (ex. events masqué).
+  }, [visibleIds])
 
   const handleClick = (event: MouseEvent<HTMLAnchorElement>, id: string) => {
     setActiveId(id)
@@ -150,15 +154,21 @@ export default function MobileNav() {
     focusSection(id)
   }
 
+  // Si la section active disparaît (events masqué), retomber sur manifest :
+  // jamais d'aria-current sur un item absent.
+  const effectiveActiveId = visibleItems.some((item) => item.id === activeId)
+    ? activeId
+    : NAV_ITEMS[0].id
+
   return (
     <nav className="mobile-nav" role="navigation" aria-label="Navigation principale">
       <ul className="mobile-nav__list">
-        {NAV_ITEMS.map(({ id, label, Icon }) => (
+        {visibleItems.map(({ id, label, Icon }) => (
           <li className="mobile-nav__item" key={id}>
             <a
               className="mobile-nav__link"
               href={`#${id}`}
-              aria-current={activeId === id ? 'page' : undefined}
+              aria-current={effectiveActiveId === id ? 'page' : undefined}
               onClick={(event) => handleClick(event, id)}
             >
               <Icon />

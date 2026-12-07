@@ -1,12 +1,13 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { Badge, Countdown, ErrorState, ExternalLink, Loading, SectionHeading } from './components'
 import { StatsDashboard } from './StatsDashboard'
 import MobileNav from './MobileNav'
 import { BoostersSection } from './BoostersSection'
 import { missionApi } from './api'
+import { isFreshEmptyEvents, useEventsQuery } from './eventsQuery'
 import { launchCalendarHref } from './calendar'
-import type { Launch, LaunchDetail, SpaceEvent, StarlinkSummary, Stats } from './types'
+import type { Events, Launch, LaunchDetail, SpaceEvent, StarlinkSummary } from './types'
 import { formatDate, formatNumber, relativeTime, timeUntil } from './utils'
 import './styles.css'
 
@@ -453,15 +454,9 @@ function EventCard({ event }: { event: SpaceEvent }) {
   )
 }
 
-function EventsSection() {
+function EventsSection({ events }: { events: UseQueryResult<Events, Error> }) {
   const [search, setSearch] = useState('')
   const [eventType, setEventType] = useState('all')
-  const events = useQuery({
-    queryKey: ['events'],
-    queryFn: missionApi.events,
-    staleTime: 600_000,
-    ...queryDefaults,
-  })
   const searchValue = useMemo(
     () => search.trim().toLowerCase(),
     [search],
@@ -492,44 +487,61 @@ function EventsSection() {
       }) ?? [],
     [events.data?.results, searchValue, eventType],
   )
+  // Vide frais avéré uniquement : la section disparaît entièrement (aucune
+  // ancre morte côté nav — voir MissionApp/MobileNav). Les hooks ci-dessus
+  // ont déjà tourné. Pending/erreur/stale/sampled restent visibles.
+  if (!events.isPending && !events.isError && isFreshEmptyEvents(events.data)) {
+    return null
+  }
   return (
     <section className="section" id="events">
-      <SectionHeading index="02" eyebrow="Operations" title="Upcoming events" description="Static fires, mission milestones, and other SpaceX activity." />
+      <SectionHeading index="02" eyebrow="Operations" title="Upcoming events" description="Launch Library 2 events involving SpaceX — static fires, milestones and agency events. Upcoming launches are in the Mission manifest above." />
       {events.isPending ? <Loading count={2} /> : events.isError ? (
         <ErrorState message={events.error.message} retry={events.refetch} />
-      ) : events.data.results.length ? (
+      ) : (
         <>
-          {events.data.stale && (
+          {(events.data.stale || events.data.sampled) && (
             <p className="sample-notice">
               {events.data.sampled
                 ? 'Using the bundled LL2 event snapshot until a live request succeeds.'
                 : 'Using the last successful LL2 event response stored on disk.'}
             </p>
           )}
-          <div className="filter-bar" aria-label="Event filters">
-            <label>
-              <span>Search events</span>
-              <input
-                type="search"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Event, type, location..."
-              />
-            </label>
-            <label>
-              <span>Event type</span>
-              <select value={eventType} onChange={(event) => setEventType(event.target.value)}>
-                <option value="all">All event types</option>
-                {eventTypes.map((type) => <option value={type} key={type}>{type}</option>)}
-              </select>
-            </label>
-            <span className="filter-count">{filteredEvents.length} shown</span>
-          </div>
-          {filteredEvents.length ? (
-            <div className="event-grid">{filteredEvents.map((event) => <EventCard event={event} key={event.id} />)}</div>
-          ) : <div className="empty">Aucun événement ne correspond à ces filtres.</div>}
+          {events.data.results.length ? (
+            <>
+              <div className="filter-bar" aria-label="Event filters">
+                <label>
+                  <span>Search events</span>
+                  <input
+                    type="search"
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                    placeholder="Event, type, location..."
+                  />
+                </label>
+                <label>
+                  <span>Event type</span>
+                  <select value={eventType} onChange={(event) => setEventType(event.target.value)}>
+                    <option value="all">All event types</option>
+                    {eventTypes.map((type) => <option value={type} key={type}>{type}</option>)}
+                  </select>
+                </label>
+                <span className="filter-count">{filteredEvents.length} shown</span>
+              </div>
+              {filteredEvents.length ? (
+                <div className="event-grid">{filteredEvents.map((event) => <EventCard event={event} key={event.id} />)}</div>
+              ) : <div className="empty">Aucun événement ne correspond à ces filtres.</div>}
+            </>
+          ) : (
+            <div className="events-stale-empty">
+              <div className="empty">Données pas à jour : aucun événement à venir dans la dernière réponse reçue.</div>
+              <button type="button" onClick={() => void events.refetch()}>
+                Réessayer
+              </button>
+            </div>
+          )}
         </>
-      ) : <div className="empty">Aucun événement à venir n’est actuellement annoncé.</div>}
+      )}
     </section>
   )
 }
@@ -784,15 +796,17 @@ function CacheStatusSection() {
 }
 
 export default function MissionApp() {
+  const events = useEventsQuery()
+  const hideEvents = isFreshEmptyEvents(events.data)
   return (
     <div className="app">
       <header className="header">
         <a className="brand" href="#top"><strong>SPACEX</strong><span>MISSION DATA</span></a>
-        <nav><a href="#manifest">Manifest</a><a href="#events">Events</a><a href="#starlink">Starlink</a><a href="#stats">Stats</a><a href="#data-status">Data status</a></nav>
+        <nav><a href="#manifest">Manifest</a>{!hideEvents && <a href="#events">Events</a>}<a href="#starlink">Starlink</a><a href="#stats">Stats</a><a href="#data-status">Data status</a></nav>
         <div className="source-state"><i /> LL2 + SPACE-TRACK</div>
       </header>
-      <main><LaunchesSection /><EventsSection /><StarlinkSection /><StatsDashboard /><BoostersSection /><CacheStatusSection /></main>
-      <MobileNav />
+      <main><LaunchesSection /><EventsSection events={events} /><StarlinkSection /><StatsDashboard /><BoostersSection /><CacheStatusSection /></main>
+      <MobileNav eventsVisible={!hideEvents} />
       <footer>
         <div className="brand"><strong>SPACEX</strong><span>COMMUNITY DATA</span></div>
         <p>Launch data by The Space Devs. Orbital elements by Space-Track.org. Not affiliated with SpaceX.</p>

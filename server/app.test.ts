@@ -248,6 +248,84 @@ describe('fresh mission data API', () => {
     expect(String(fetchMock.mock.calls[0][0])).toContain('mode=normal')
   })
 
+  it('passes through an empty LL2 events response as a fresh empty', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(JSON.stringify({ count: 0, results: [] }), { status: 200 }),
+    )
+    const app = createApp({ fetchImpl: fetchMock, starlinkCachePath: null, ll2CachePath: null })
+
+    const response = await request(app).get('/api/events').expect(200)
+
+    expect(response.body).toEqual({ total: 0, stale: false, sampled: false, results: [] })
+    expect(String(fetchMock.mock.calls[0][0])).toContain('/2.3.0/events/upcoming/')
+  })
+
+  it('does not serve the dated bootstrap snapshot as upcoming on a 429 without cache', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response('Rate limit exceeded', {
+        status: 429,
+        headers: { 'retry-after': '120' },
+      }),
+    )
+    const app = createApp({ fetchImpl: fetchMock, starlinkCachePath: null, ll2CachePath: null })
+
+    const response = await request(app).get('/api/events').expect(502)
+
+    expect(response.body.results).toBeUndefined()
+    expect(response.body.error.code).toBe('UPSTREAM_RESPONSE_ERROR')
+  })
+
+  it('propagates stale=true when an empty cached events response cannot be refreshed', async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'll2-events-stale-'))
+    const cachePath = path.join(directory, 'mission-data.sqlite')
+    try {
+      const elevenMinutesAgo = Date.now() - 11 * 60 * 1_000
+      new DiskCache(cachePath).set('ll2:events', { count: 0, results: [] }, elevenMinutesAgo)
+      const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+        new Response('upstream down', { status: 500 }),
+      )
+      const app = createApp({
+        fetchImpl: fetchMock,
+        starlinkCachePath: null,
+        ll2CachePath: cachePath,
+      })
+
+      const response = await request(app).get('/api/events').expect(200)
+
+      expect(response.body).toEqual({ total: 0, stale: true, sampled: false, results: [] })
+      expect(fetchMock).toHaveBeenCalled()
+    } finally {
+      await rm(directory, { recursive: true })
+    }
+  })
+
+  it('refreshes an empty cached events response after the short empty TTL', async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'll2-events-empty-ttl-'))
+    const cachePath = path.join(directory, 'mission-data.sqlite')
+    try {
+      // Deux minutes : frais sous le TTL plein (10 min), périmé sous le TTL du vide (60 s).
+      const twoMinutesAgo = Date.now() - 2 * 60 * 1_000
+      new DiskCache(cachePath).set('ll2:events', { count: 0, results: [] }, twoMinutesAgo)
+      const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+        new Response(JSON.stringify({ count: 1, results: [event] }), { status: 200 }),
+      )
+      const app = createApp({
+        fetchImpl: fetchMock,
+        starlinkCachePath: null,
+        ll2CachePath: cachePath,
+      })
+
+      const response = await request(app).get('/api/events').expect(200)
+
+      expect(response.body.stale).toBe(false)
+      expect(response.body.results).toHaveLength(1)
+      expect(response.body.results[0].name).toBe('Booster Static Fire')
+      expect(fetchMock).toHaveBeenCalled()
+    } finally {
+      await rm(directory, { recursive: true })
+    }
+  })
+
   it('returns rich mission detail for a safe launch UUID', async () => {
       const detail = {
         ...launch,

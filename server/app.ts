@@ -28,8 +28,10 @@ import { TursoCache } from './turso-cache.js'
 import { UpstreamClient, UpstreamError } from './upstream.js'
 import { StatsService } from './stats.js'
 import { LL2BoosterService } from './ll2-booster-service.js'
+import { PayloadDistributionService } from './payload-distribution.js'
+import { SuccessRateService } from './success-rate.js'
+import { LL2_BASE_URL, ll2Headers } from './ll2-config.js'
 
-const LL2_BASE_URL = 'https://ll.thespacedevs.com/2.2.0'
 const LL2_CACHE_TTL_MS = 10 * 60 * 1_000
 /** TTL court pour une réponse vide (count===0) : un événement fraîchement créé
  * chez LL2 ne doit pas rester invisible pendant le TTL plein de 10 min. */
@@ -102,6 +104,14 @@ export function createApp(options: AppOptions = {}) {
     ll2Cache,
     ll2BoosterService,
   )
+  const successRateService = new SuccessRateService(
+    options.fetchImpl ?? fetch,
+    ll2Cache,
+  )
+  const payloadDistributionService = new PayloadDistributionService(
+    options.fetchImpl ?? fetch,
+    ll2Cache,
+  )
   const ll2RetryAt = new Map<string, number>()
 
   async function getLl2<T>(
@@ -134,9 +144,11 @@ export function createApp(options: AppOptions = {}) {
       const value = await upstream.get(
         url,
         schema,
-        { headers: { accept: 'application/json' } },
-        // Cache mémoire upstream aligné sur le TTL du vide quand il est court :
-        // sinon une réponse vide resterait servie 10 min depuis ce cache-ci.
+        { headers: ll2Headers() },
+        // Cache mémoire upstream : pour une route à TTL du vide court
+        // (events), tout fetch y est mis en cache 60 s — pas seulement les
+        // réponses vides. Impact quasi nul : le cache disque/Turso devant
+        // (getLl2 ci-dessus) reste la source de fraîcheur à 10 min.
         (options.emptyTtlMs ?? LL2_CACHE_TTL_MS) / 1_000,
       )
       await ll2Cache.set(cacheKey, value)
@@ -175,12 +187,26 @@ export function createApp(options: AppOptions = {}) {
         label: 'Space-Track Starlink',
         ttlMs: 2 * 60 * 60 * 1_000,
       },
+      {
+        key: 'll2:success-rate-by-rocket',
+        label: 'LL2 success rate by rocket',
+        ttlMs: 6 * 60 * 60 * 1_000,
+      },
+      {
+        key: 'll2:payload-distribution',
+        label: 'LL2 payload distribution',
+        ttlMs: 6 * 60 * 60 * 1_000,
+      },
     ].map(({ key, label, ttlMs }) => {
       const entry = byKey.get(key)
       const providerRetryAt =
         key === 'spacetrack:starlink'
           ? starlink.getRetryAt()
-          : ll2RetryAt.get(key) ?? null
+          : key === 'll2:success-rate-by-rocket'
+            ? successRateService.getRetryAt()
+            : key === 'll2:payload-distribution'
+              ? payloadDistributionService.getRetryAt()
+              : ll2RetryAt.get(key) ?? null
       const refreshAt = entry ? entry.fetchedAt + ttlMs : Date.now()
       const nextAttemptAt =
         providerRetryAt && providerRetryAt > Date.now()
@@ -218,12 +244,13 @@ export function createApp(options: AppOptions = {}) {
   app.get(
     '/api/launches',
     route(async (_request, response) => {
-      const url = new URL(`${LL2_BASE_URL}/launch/upcoming/`)
+      // LL2 2.3.0 : `/launch/upcoming/` -> `/launches/upcoming/`, mode explicite.
+      const url = new URL(`${LL2_BASE_URL}/launches/upcoming/`)
       url.search = new URLSearchParams({
-        format: 'json',
         search: 'SpaceX',
         limit: '6',
         ordering: 'net',
+        mode: 'normal',
       }).toString()
       try {
         const launches = await getLl2(
@@ -253,7 +280,8 @@ export function createApp(options: AppOptions = {}) {
       const id = z.string().uuid().parse(request.params.id)
       const detail = await getLl2(
         `ll2:launch:${id}`,
-        `${LL2_BASE_URL}/launch/${id}/?format=json`,
+        // LL2 2.3.0 : `/launch/{id}/` -> `/launches/{id}/` (detailed d'office).
+        `${LL2_BASE_URL}/launches/${id}/`,
         ll2LaunchDetailSchema,
       )
       response.json({
@@ -266,12 +294,14 @@ export function createApp(options: AppOptions = {}) {
   app.get(
     '/api/events',
     route(async (_request, response) => {
-      const url = new URL(`${LL2_BASE_URL}/event/upcoming/`)
+      // LL2 2.3.0 : `/event/upcoming/` -> `/events/upcoming/`.
+      // `mode=normal` explicite : `last_updated` n'existe pas en mode list.
+      const url = new URL(`${LL2_BASE_URL}/events/upcoming/`)
       url.search = new URLSearchParams({
-        format: 'json',
         search: 'SpaceX',
         limit: '4',
         ordering: 'date',
+        mode: 'normal',
       }).toString()
       // Sans cache, un 429 (ou tout échec amont) remonte en erreur (502) :
       // le snapshot bootstrap daté ne doit jamais être servi comme « à venir ».
@@ -302,6 +332,22 @@ export function createApp(options: AppOptions = {}) {
     route(async (_request, response) => {
       const stats = await statsService.getStats()
       response.json({ ...stats.value, stale: stats.stale })
+    }),
+  )
+
+  app.get(
+    '/api/stats/success-rate-by-rocket',
+    route(async (_request, response) => {
+      const result = await successRateService.getSuccessRateByRocket()
+      response.json(result.value)
+    }),
+  )
+
+  app.get(
+    '/api/stats/payload-distribution',
+    route(async (_request, response) => {
+      const result = await payloadDistributionService.getPayloadDistribution()
+      response.json(result.value)
     }),
   )
 

@@ -1,12 +1,12 @@
 {
   "count": 197,
   "next": null,
-  "previous": "https://ll.thespacedevs.com/2.2.0/launcher/?mode=detailed&limit=100",
+  "previous": "https://ll.thespacedevs.com/2.3.0/launchers/?mode=detailed&limit=100",
   "results": [
     {
       "id": 1058,
       "serial_number": "B1058",
-      "status": { "name": "Expended", "abbrev": "EXP" },
+      "status": { "id": 2, "name": "expended" },
       "flights": 19,
       "successful_landings": 16,
       "attempted_landings": 19,
@@ -21,7 +21,7 @@
     {
       "id": 1056,
       "serial_number": "B1056",
-      "status": "Destroyed",
+      "status": { "id": 7, "name": "destroyed" },
       "flights": 24,
       "successful_landings": 0,
       "attempted_landings": 0,
@@ -36,7 +36,7 @@
     {
       "id": 1047,
       "serial_number": "B1047",
-      "status": "Scrapped",
+      "status": { "id": 5, "name": "scrapped" },
       "flights": 5,
       "successful_landings": 5,
       "attempted_landings": 5,
@@ -51,7 +51,7 @@
     {
       "id": 1023,
       "serial_number": "B1023",
-      "status": "Converted",
+      "status": { "id": 6, "name": "converted" },
       "flights": 2,
       "successful_landings": 2,
       "attempted_landings": 2,
@@ -66,7 +66,7 @@
     {
       "id": 1005,
       "serial_number": "B1005",
-      "status": "Retired",
+      "status": { "id": 1, "name": "retired" },
       "flights": 2,
       "successful_landings": 1,
       "attempted_landings": 2,
@@ -81,7 +81,7 @@
     {
       "id": 1004,
       "serial_number": null,
-      "status": "Active",
+      "status": { "id": 3, "name": "active" },
       "flights": 3,
       "successful_landings": 3,
       "attempted_landings": 3,

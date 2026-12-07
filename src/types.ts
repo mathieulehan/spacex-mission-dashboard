@@ -2,12 +2,15 @@ export type Launch = {
   id: string
   sourceUrl: string
   name: string
-  status: { name: string; abbrev: string; description: string }
+  // LL2 2.3.0 : le statut porte un id numérique (3 = succès, 4 = échec,
+  // 7 = partiel, 9 = Payload Deployed). Optionnel pour tolérer le fallback
+  // embarqué et d'anciennes réponses en cache.
+  status: { id?: number; name: string; abbrev: string; description: string }
   lastUpdated: string
   net: string
   windowStart: string
   windowEnd: string
-  precision: { name: string; abbrev: string; description: string }
+  precision: { id?: number; name: string; abbrev: string; description: string }
   probability: number | null
   weatherConcerns: string | null
   holdReason: string | null
@@ -337,6 +340,51 @@ export type Stats = {
   falconHeavySuccessRate?: number | null
   dragonCargoMassUpKg?: number | null
   dragonCargoMassDownKg?: number | null
+}
+
+export type RocketSuccessRate = {
+  rocket: string
+  successfulLaunches: number
+  failedLaunches: number
+  partialLaunches: number
+  /** Dénominateur du taux : succès + échecs + partiels (statuts 6/9 exclus). */
+  terminalLaunches: number
+  /** Pourcentage à 2 décimales ; null si aucun lancement terminal. */
+  successRate: number | null
+  inFlightLaunches: number
+  payloadDeployedLaunches: number
+}
+
+export type SuccessRateByRocket = {
+  windowYears: number
+  windowStart: string
+  windowEnd: string
+  fetchedAt: string
+  stale: boolean
+  source: 'll2' | 'fallback'
+  rockets: RocketSuccessRate[]
+}
+
+export type PayloadDistributionCategory = {
+  label: string
+  count: number
+}
+
+export type PayloadDistribution = {
+  /** Payloads distincts agrégés — somme de chaque dimension ci-dessous. */
+  fetchedCount: number
+  /** Total annoncé par LL2 ; supérieur à fetchedCount si échantillon borné. */
+  totalInLL2: number
+  truncated: boolean
+  /** Payloads avec orbite jointe via les vols LL2 (couverture partielle). */
+  orbitKnownCount: number
+  fetchedAt: string
+  stale: boolean
+  source: 'll2' | 'fallback'
+  byOrbit: PayloadDistributionCategory[]
+  byOperator: PayloadDistributionCategory[]
+  byManufacturer: PayloadDistributionCategory[]
+  byType: PayloadDistributionCategory[]
 }
 
 export type CacheStatus = {

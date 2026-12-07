@@ -3,17 +3,41 @@ import { z } from 'zod'
 const nullableString = z.string().nullable().optional()
 const nullableNumber = z.number().nullable().optional()
 
+// LL2 2.3.0 — statut de lancement : { id, name, abbrev, description }.
+// Il n'y a pas de `display_name` ; le succès se déduit de `status.id`
+// (3 = Launch Successful, 4 = Launch Failure, 7 = Partial Failure,
+// 9 = Payload Deployed). `abbrev`/`description` sont optionnels au schéma
+// 2.3.0 : on les normalise à '' pour garder le contrat frontend inchangé.
 const statusSchema = z.object({
+  id: z.number().optional(),
   name: z.string(),
-  abbrev: z.string(),
-  description: z.string(),
+  abbrev: z.string().optional().default(''),
+  description: z.string().optional().default(''),
 })
 
 const precisionSchema = z.object({
-  name: z.string(),
-  abbrev: z.string(),
-  description: z.string(),
+  id: z.number().optional(),
+  name: z.string().optional().default(''),
+  abbrev: z.string().optional().default(''),
+  description: z.string().optional().default(''),
 })
+
+// LL2 2.3.0 — l'image est un objet `Image` (ou null en live), plus une
+// string. On tolère aussi l'ancienne string et les champs partiels :
+// le schéma officiel est plus strict que le live observé.
+const ll2ImageSchema = z.object({
+  id: z.number().optional(),
+  name: nullableString,
+  image_url: z.string().nullable().optional(),
+  thumbnail_url: z.string().nullable().optional(),
+})
+
+const ll2ImageField = z
+  .union([z.string(), ll2ImageSchema])
+  .nullable()
+  .optional()
+
+const coordinateSchema = z.union([z.number(), z.string()]).nullable().optional()
 
 export const ll2LaunchSchema = z.object({
   id: z.string(),
@@ -27,12 +51,18 @@ export const ll2LaunchSchema = z.object({
   net_precision: precisionSchema,
   probability: nullableNumber,
   weather_concerns: nullableString,
-  holdreason: z.string().optional().default(''),
+  // 2.3.0 : `holdreason` a été supprimé de l'API. Le champ de sortie
+  // `holdReason` reste exposé (toujours null) pour ne pas casser le
+  // contrat frontend existant — voir normalize.ts.
   failreason: z.string().optional().default(''),
   launch_service_provider: z.object({ name: z.string() }),
   rocket: z.object({
     configuration: z.object({
-      family: z.string(),
+      // 2.3.0 : `family: string` est remplacé par `families: [{id, name}]`.
+      families: z
+        .array(z.object({ id: z.number().optional(), name: z.string() }))
+        .optional()
+        .default([]),
       full_name: z.string(),
       variant: z.string(),
     }),
@@ -55,8 +85,9 @@ export const ll2LaunchSchema = z.object({
   pad: z
     .object({
       name: z.string(),
-      latitude: nullableString,
-      longitude: nullableString,
+      // 2.3.0 : latitude/longitude sont des nombres (number), plus des strings.
+      latitude: coordinateSchema,
+      longitude: coordinateSchema,
       location: z.object({
         name: z.string(),
         timezone_name: z.string(),
@@ -65,7 +96,7 @@ export const ll2LaunchSchema = z.object({
     .nullable()
     .optional(),
   webcast_live: z.boolean(),
-  image: nullableString,
+  image: ll2ImageField,
 })
 
 export const ll2LaunchesSchema = z.object({
@@ -73,12 +104,15 @@ export const ll2LaunchesSchema = z.object({
   results: z.array(ll2LaunchSchema),
 })
 
+// Liens média 2.3.0 (`info_urls` / `vid_urls`, snake_case — les anciens
+// `infoURLs`/`vidURLs` ont disparu). Champs défensifs : en live,
+// `source`/`type`/`start_time` peuvent manquer selon le type de lien.
 const mediaLinkSchema = z.object({
-  title: z.string(),
+  title: nullableString,
   description: nullableString,
   url: z.string(),
-  source: z.string(),
-  type: z.object({ name: z.string() }),
+  source: z.string().optional().default(''),
+  type: z.object({ name: z.string() }).nullable().optional(),
   start_time: nullableString,
 })
 
@@ -96,14 +130,22 @@ export const ll2LaunchDetailSchema = ll2LaunchSchema.extend({
     .default([]),
   rocket: z.object({
     configuration: z.object({
-      family: z.string(),
+      families: z
+        .array(z.object({ id: z.number().optional(), name: z.string() }))
+        .optional()
+        .default([]),
       full_name: z.string(),
       variant: z.string(),
       description: nullableString,
       reusable: z.boolean().optional(),
       length: nullableNumber,
       diameter: nullableNumber,
-      launch_cost: nullableString,
+      // 2.3.0 : `launch_cost` est un entier (number), plus une string.
+      // On tolère la string pour les anciennes entrées de cache.
+      launch_cost: z
+        .union([z.number(), z.string()])
+        .nullable()
+        .optional(),
       leo_capacity: nullableNumber,
       gto_capacity: nullableNumber,
       total_launch_count: nullableNumber,
@@ -125,8 +167,16 @@ export const ll2LaunchDetailSchema = ll2LaunchSchema.extend({
             .object({
               attempt: z.boolean(),
               description: nullableString,
-              type: z.object({ name: z.string(), abbrev: z.string() }).nullable(),
-              location: z.object({ name: z.string() }).nullable(),
+              type: z
+                .object({ name: z.string(), abbrev: z.string().optional() })
+                .nullable()
+                .optional(),
+              // 2.3.0 : `landing.location` devient `landing_location`
+              // (l'objet Landing complet). `location` n'est plus émis.
+              landing_location: z
+                .object({ name: nullableString })
+                .nullable()
+                .optional(),
             })
             .nullable()
             .optional(),
@@ -141,8 +191,8 @@ export const ll2LaunchDetailSchema = ll2LaunchSchema.extend({
       description: nullableString,
       wiki_url: nullableString,
       map_url: nullableString,
-      latitude: nullableString,
-      longitude: nullableString,
+      latitude: coordinateSchema,
+      longitude: coordinateSchema,
       location: z.object({
         name: z.string(),
         timezone_name: z.string(),
@@ -150,8 +200,8 @@ export const ll2LaunchDetailSchema = ll2LaunchSchema.extend({
     })
     .nullable()
     .optional(),
-  infoURLs: z.array(mediaLinkSchema).optional().default([]),
-  vidURLs: z.array(mediaLinkSchema).optional().default([]),
+  info_urls: z.array(mediaLinkSchema).optional().default([]),
+  vid_urls: z.array(mediaLinkSchema).optional().default([]),
   timeline: z
     .array(
       z.object({
@@ -170,14 +220,19 @@ export const ll2EventSchema = z.object({
   id: z.number(),
   url: z.string(),
   name: z.string(),
-  last_updated: z.string(),
+  // Présent seulement en modes normal/detailed (on force `mode=normal`
+  // côté appelant) ; défensif si le mode list arrive quand même.
+  last_updated: z.string().nullable().optional(),
   type: z.object({ name: z.string() }),
   description: nullableString,
   webcast_live: z.boolean(),
   location: nullableString,
-  news_url: nullableString,
-  video_url: nullableString,
-  feature_image: nullableString,
+  // 2.3.0 : `news_url` / `video_url` / `feature_image` sont supprimés.
+  // Le contrat de sortie conserve `newsUrl`/`videoUrl`/`imageUrl`,
+  // alimentés depuis `info_urls[0]` / `vid_urls[0]` / `image` (normalize.ts).
+  image: ll2ImageField,
+  info_urls: z.array(mediaLinkSchema).optional().default([]),
+  vid_urls: z.array(mediaLinkSchema).optional().default([]),
   date: z.string(),
   date_precision: precisionSchema,
 })

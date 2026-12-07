@@ -422,7 +422,12 @@ describe('StatsDashboard — états loading / erreur / vide', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Réessayer' }))
     expect(await screen.findByText('98,34%')).toBeInTheDocument()
-    expect(fetchMock).toHaveBeenCalledTimes(3)
+    // Comptage limité au endpoint principal : le panneau taux de succès
+    // émet sa propre requête dès que la vue live s'affiche.
+    const statsEndpointCalls = fetchMock.mock.calls.filter(([url]) =>
+      String(url).endsWith('/api/stats'),
+    )
+    expect(statsEndpointCalls).toHaveLength(3)
 
     const css = readFileSync(resolve(process.cwd(), 'src/styles.css'), 'utf8')
     expect(css).toMatch(/\.error-state button:focus-visible/)
@@ -454,7 +459,12 @@ describe('StatsDashboard — états loading / erreur / vide', () => {
     expect(document.activeElement).toBe(retry)
     await user.keyboard('{Enter}')
     expect(await screen.findByText('98,34%')).toBeInTheDocument()
-    expect(fetchMock).toHaveBeenCalledTimes(3)
+    // Comptage limité au endpoint principal : le panneau taux de succès
+    // émet sa propre requête dès que la vue live s'affiche.
+    const statsEndpointCalls = fetchMock.mock.calls.filter(([url]) =>
+      String(url).endsWith('/api/stats'),
+    )
+    expect(statsEndpointCalls).toHaveLength(3)
   })
 
   it('garde des cibles tactiles ≥ 44 px et un focus visible contrasté', () => {

@@ -6,9 +6,10 @@ export const LL2_BOOTSTRAP_LAUNCHES = {
     {
       id: '521f3a1c-f977-4306-9b7f-495858719adf',
       sourceUrl:
-        'https://ll.thespacedevs.com/2.2.0/launch/521f3a1c-f977-4306-9b7f-495858719adf/?format=json',
+        'https://ll.thespacedevs.com/2.3.0/launches/521f3a1c-f977-4306-9b7f-495858719adf/',
       name: 'Falcon Heavy | Nancy Grace Roman Space Telescope',
       status: {
+        id: 1,
         name: 'Go for Launch',
         abbrev: 'Go',
         description: 'Current T-0 confirmed by official or reliable sources.',
@@ -18,6 +19,7 @@ export const LL2_BOOTSTRAP_LAUNCHES = {
       windowStart: '2026-08-30T11:26:00Z',
       windowEnd: '2026-08-30T11:26:00Z',
       precision: {
+        id: 1,
         name: 'Minute',
         abbrev: 'MIN',
         description: 'The T-0 is accurate to the minute.',
@@ -46,9 +48,10 @@ export const LL2_BOOTSTRAP_LAUNCHES = {
     {
       id: '63181269-b125-4c36-951c-c9bd9bbc4b55',
       sourceUrl:
-        'https://ll.thespacedevs.com/2.2.0/launch/63181269-b125-4c36-951c-c9bd9bbc4b55/?format=json',
+        'https://ll.thespacedevs.com/2.3.0/launches/63181269-b125-4c36-951c-c9bd9bbc4b55/',
       name: 'Falcon 9 Block 5 | Starlink Group 15-23',
       status: {
+        id: 1,
         name: 'Go for Launch',
         abbrev: 'Go',
         description: 'Current T-0 confirmed by official or reliable sources.',
@@ -58,6 +61,7 @@ export const LL2_BOOTSTRAP_LAUNCHES = {
       windowStart: '2026-09-02T07:46:00Z',
       windowEnd: '2026-09-02T11:46:00Z',
       precision: {
+        id: 1,
         name: 'Minute',
         abbrev: 'MIN',
         description: 'The T-0 is accurate to the minute.',
@@ -85,3 +89,4 @@ export const LL2_BOOTSTRAP_LAUNCHES = {
     },
   ],
 }
+

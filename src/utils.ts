@@ -39,6 +39,26 @@ export function formatNumber(value: number, digits = 0) {
   }).format(value)
 }
 
+const statNumberFormatters = new Map<number, Intl.NumberFormat>()
+
+/**
+ * Formate en fr-FR (virgule décimale, séparateur de milliers) pour les
+ * panneaux statistiques. Dernière ligne de défense : jamais de NaN /
+ * Infinity — une valeur non finie rend « — ».
+ */
+export function formatStatNumber(value: number, decimals: number): string {
+  if (!Number.isFinite(value)) return '—'
+  let formatter = statNumberFormatters.get(decimals)
+  if (!formatter) {
+    formatter = new Intl.NumberFormat('fr-FR', {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    })
+    statNumberFormatters.set(decimals, formatter)
+  }
+  return formatter.format(value)
+}
+
 export function relativeTime(value: string) {
   const difference = Date.now() - Date.parse(value)
   if (!Number.isFinite(difference)) return 'unknown'

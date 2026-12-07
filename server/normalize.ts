@@ -8,6 +8,15 @@ import type {
 const EARTH_RADIUS_KM = 6_378.137
 const EARTH_GRAVITATIONAL_PARAMETER = 398_600.4418
 
+/** Extrait l'URL d'une image LL2 2.3.0 (objet `Image`, string tolérée, ou null). */
+function imageUrlOf(
+  image: Ll2Launch['image'] | Ll2Event['image'],
+): string | null {
+  if (!image) return null
+  if (typeof image === 'string') return image
+  return image.image_url ?? image.thumbnail_url ?? null
+}
+
 export function normalizeLaunch(launch: Ll2Launch) {
   return {
     id: launch.id,
@@ -21,11 +30,15 @@ export function normalizeLaunch(launch: Ll2Launch) {
     precision: launch.net_precision,
     probability: launch.probability ?? null,
     weatherConcerns: launch.weather_concerns ?? null,
-    holdReason: launch.holdreason || null,
+    // 2.3.0 : `holdreason` n'existe plus dans l'API. Champ conservé à null
+    // pour ne pas changer le schéma de réponse exposé au frontend.
+    holdReason: null as string | null,
     failReason: launch.failreason || null,
     provider: launch.launch_service_provider.name,
     rocket: launch.rocket.configuration.full_name,
-    rocketFamily: launch.rocket.configuration.family,
+    // 2.3.0 : ancien `configuration.family` -> `families[0].name`
+    // (vérifié en live lldev : Falcon 9 -> [{1,Falcon},{176,Falcon 9}]).
+    rocketFamily: launch.rocket.configuration.families.at(0)?.name ?? '',
     missionName: launch.mission?.name ?? null,
     missionDescription: launch.mission?.description ?? null,
     missionType: launch.mission?.type ?? null,
@@ -36,7 +49,8 @@ export function normalizeLaunch(launch: Ll2Launch) {
     latitude: toNumber(launch.pad?.latitude),
     longitude: toNumber(launch.pad?.longitude),
     webcastLive: launch.webcast_live,
-    imageUrl: launch.image ?? null,
+    // 2.3.0 : `image` est un objet Image (ou null), plus une string.
+    imageUrl: imageUrlOf(launch.image),
   }
 }
 
@@ -51,10 +65,14 @@ export function normalizeEvent(event: Ll2Event) {
     precision: event.date_precision.name,
     location: event.location ?? null,
     webcastLive: event.webcast_live,
-    videoUrl: event.video_url ?? null,
-    newsUrl: event.news_url ?? null,
-    imageUrl: event.feature_image ?? null,
-    lastUpdated: event.last_updated,
+    // 2.3.0 : les champs plats `video_url`/`news_url`/`feature_image`
+    // ont disparu. Mapping documenté vers le contrat de sortie inchangé :
+    // premier lien vidéo / info, image objet Image.
+    videoUrl: event.vid_urls.at(0)?.url ?? null,
+    newsUrl: event.info_urls.at(0)?.url ?? null,
+    imageUrl: imageUrlOf(event.image),
+    // `last_updated` n'existe qu'en mode normal/detailed ; repli sur `date`.
+    lastUpdated: event.last_updated ?? event.date,
   }
 }
 
@@ -69,6 +87,8 @@ export function normalizeLaunchDetail(launch: Ll2LaunchDetail) {
         reusable: configuration.reusable ?? null,
         lengthMeters: configuration.length ?? null,
         diameterMeters: configuration.diameter ?? null,
+        // 2.3.0 : `launch_cost` entier (number) ; Number() tolère aussi
+        // une string résiduelle d'ancienne entrée de cache.
         launchCostUsd: configuration.launch_cost
           ? Number(configuration.launch_cost)
           : null,
@@ -90,7 +110,8 @@ export function normalizeLaunchDetail(launch: Ll2LaunchDetail) {
               attempted: stage.landing.attempt,
               description: stage.landing.description ?? null,
               type: stage.landing.type?.name ?? null,
-              location: stage.landing.location?.name ?? null,
+              // 2.3.0 : `landing.location` -> `landing_location`.
+              location: stage.landing.landing_location?.name ?? null,
             }
           : null,
       })),
@@ -101,19 +122,19 @@ export function normalizeLaunchDetail(launch: Ll2LaunchDetail) {
             wikiUrl: launch.pad.wiki_url ?? null,
           }
         : null,
-      links: launch.infoURLs.map((link) => ({
-        title: link.title,
+      links: launch.info_urls.map((link) => ({
+        title: link.title ?? '',
         description: link.description ?? null,
         url: link.url,
-        source: link.source,
-        type: link.type.name,
+        source: link.source ?? '',
+        type: link.type?.name ?? '',
       })),
-      videos: launch.vidURLs.map((link) => ({
-        title: link.title,
+      videos: launch.vid_urls.map((link) => ({
+        title: link.title ?? '',
         description: link.description ?? null,
         url: link.url,
-        source: link.source,
-        type: link.type.name,
+        source: link.source ?? '',
+        type: link.type?.name ?? '',
         startsAt: link.start_time ?? null,
       })),
       timeline: launch.timeline.map((item) => ({
@@ -129,9 +150,9 @@ export function normalizeLaunchDetail(launch: Ll2LaunchDetail) {
   }
 }
 
-function toNumber(value: string | null | undefined) {
-  if (!value) return null
-  const parsed = Number(value)
+function toNumber(value: string | number | null | undefined) {
+  if (value == null || value === '') return null
+  const parsed = typeof value === 'number' ? value : Number(value)
   return Number.isFinite(parsed) ? parsed : null
 }
 

@@ -13,7 +13,7 @@ export class UpstreamError extends Error {
   }
 }
 
-function retryTimestamp(response: Response) {
+async function retryTimestamp(response: Response) {
   const retryAfter = response.headers.get('retry-after')
   if (retryAfter) {
     const seconds = Number(retryAfter)
@@ -23,9 +23,25 @@ function retryTimestamp(response: Response) {
   }
 
   const rateLimitReset = Number(response.headers.get('x-ratelimit-reset'))
-  return Number.isFinite(rateLimitReset) && rateLimitReset > 0
-    ? rateLimitReset * 1_000
-    : null
+  if (Number.isFinite(rateLimitReset) && rateLimitReset > 0) {
+    return rateLimitReset * 1_000
+  }
+
+  // LL2 prod (observé 2026-12-06) : le 429 ne porte ni `Retry-After` ni
+  // `x-ratelimit-reset`, mais un corps JSON du type
+  // `{"detail":"Request was throttled. Expected available in 1562 seconds."}`.
+  // Sans cette lecture, l'appelant retombe sur un cooldown forfaitaire
+  // d'une heure (LL2_RATE_LIMIT_FALLBACK_MS dans app.ts).
+  if (response.status === 429) {
+    try {
+      const body = await response.text()
+      const match = body.match(/available in\s+(\d+)\s+seconds?/i)
+      if (match) return Date.now() + Number(match[1]) * 1_000
+    } catch {
+      // Corps illisible : on laisse l'appelant appliquer son fallback.
+    }
+  }
+  return null
 }
 
 type CacheEntry = {
@@ -100,7 +116,7 @@ export class UpstreamClient {
         502,
         'UPSTREAM_RESPONSE_ERROR',
         response.status,
-        retryTimestamp(response),
+        await retryTimestamp(response),
       )
     }
 

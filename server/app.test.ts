@@ -10,20 +10,28 @@ import { DiskCache } from './disk-cache.js'
 
 const launch = {
   id: 'launch-1',
-  url: 'https://ll.thespacedevs.com/launch-1/',
+  url: 'https://ll.thespacedevs.com/2.3.0/launches/launch-1/',
   name: 'Falcon 9 | Starlink',
-  status: { name: 'Go for Launch', abbrev: 'Go', description: 'Confirmed.' },
+  status: { id: 1, name: 'Go for Launch', abbrev: 'Go', description: 'Confirmed.' },
   last_updated: '2026-08-28T14:50:34Z',
   net: '2030-08-30T11:26:00Z',
   window_start: '2030-08-30T11:26:00Z',
   window_end: '2030-08-30T11:26:00Z',
-  net_precision: { name: 'Minute', abbrev: 'MIN', description: 'Minute precision.' },
+  net_precision: { id: 1, name: 'Minute', abbrev: 'MIN', description: 'Minute precision.' },
   probability: 60,
   weather_concerns: null,
-  holdreason: '',
   failreason: '',
   launch_service_provider: { name: 'SpaceX' },
-  rocket: { configuration: { family: 'Falcon', full_name: 'Falcon 9 Block 5', variant: 'Block 5' } },
+  rocket: {
+    configuration: {
+      families: [
+        { id: 1, name: 'Falcon' },
+        { id: 176, name: 'Falcon 9' },
+      ],
+      full_name: 'Falcon 9 Block 5',
+      variant: 'Block 5',
+    },
+  },
   mission: {
     name: 'Starlink Group',
     description: 'A Starlink deployment.',
@@ -32,28 +40,51 @@ const launch = {
   },
   pad: {
     name: 'SLC-40',
-    latitude: '28.56',
-    longitude: '-80.57',
+    latitude: 28.56,
+    longitude: -80.57,
     location: { name: 'Cape Canaveral, FL, USA', timezone_name: 'America/New_York' },
   },
   webcast_live: false,
-  image: null,
+  image: {
+    id: 42,
+    name: 'Falcon 9 at SLC-40',
+    image_url: 'https://example.com/falcon9.jpg',
+    thumbnail_url: 'https://example.com/falcon9-thumb.jpg',
+  },
 }
 
 const event = {
   id: 1512,
-  url: 'https://ll.thespacedevs.com/event/1512/',
+  url: 'https://ll.thespacedevs.com/2.3.0/events/1512/',
   name: 'Booster Static Fire',
   last_updated: '2026-08-28T19:41:11Z',
-  type: { name: 'Static Fire' },
+  type: { id: 7, name: 'Static Fire' },
   description: 'A test firing.',
   webcast_live: false,
   location: 'Starbase Texas',
-  news_url: null,
-  video_url: 'https://example.com/watch',
-  feature_image: null,
+  image: { id: 9, image_url: 'https://example.com/event.jpg' },
+  info_urls: [
+    {
+      title: 'Static fire article',
+      description: null,
+      url: 'https://example.com/news',
+      source: 'example.com',
+      type: { name: 'Official Page' },
+      start_time: null,
+    },
+  ],
+  vid_urls: [
+    {
+      title: 'Static fire stream',
+      description: null,
+      url: 'https://example.com/watch',
+      source: 'youtube.com',
+      type: { name: 'Stream' },
+      start_time: null,
+    },
+  ],
   date: '2030-08-29T18:10:00Z',
-  date_precision: { name: 'Minute', abbrev: 'MIN', description: 'Minute precision.' },
+  date_precision: { id: 1, name: 'Minute', abbrev: 'MIN', description: 'Minute precision.' },
 }
 
 const orbitalRecords = [
@@ -114,8 +145,18 @@ describe('fresh mission data API', () => {
       missionName: 'Starlink Group',
       rocket: 'Falcon 9 Block 5',
       probability: 60,
+      // 2.3.0 : statut avec id, famille depuis families[0], image objet.
+      status: { id: 1, name: 'Go for Launch' },
+      rocketFamily: 'Falcon',
+      imageUrl: 'https://example.com/falcon9.jpg',
+      latitude: 28.56,
+      longitude: -80.57,
+      holdReason: null,
     })
-    expect(String(fetchMock.mock.calls[0][0])).toContain('ll.thespacedevs.com')
+    expect(String(fetchMock.mock.calls[0][0])).toContain(
+      'll.thespacedevs.com/2.3.0/launches/upcoming/',
+    )
+    expect(String(fetchMock.mock.calls[0][0])).toContain('mode=normal')
   })
 
   it('returns the bounded LL2 snapshot when the anonymous limit is active', async () => {
@@ -196,7 +237,15 @@ describe('fresh mission data API', () => {
     expect(response.body.results[0]).toMatchObject({
       name: 'Booster Static Fire',
       type: 'Static Fire',
+      // 2.3.0 : mapping documenté depuis vid_urls[0]/info_urls[0]/image.
+      videoUrl: 'https://example.com/watch',
+      newsUrl: 'https://example.com/news',
+      imageUrl: 'https://example.com/event.jpg',
     })
+    expect(String(fetchMock.mock.calls[0][0])).toContain(
+      '/2.3.0/events/upcoming/',
+    )
+    expect(String(fetchMock.mock.calls[0][0])).toContain('mode=normal')
   })
 
   it('passes through an empty LL2 events response as a fresh empty', async () => {
@@ -208,7 +257,7 @@ describe('fresh mission data API', () => {
     const response = await request(app).get('/api/events').expect(200)
 
     expect(response.body).toEqual({ total: 0, stale: false, sampled: false, results: [] })
-    expect(String(fetchMock.mock.calls[0][0])).toContain('/event/upcoming/')
+    expect(String(fetchMock.mock.calls[0][0])).toContain('/2.3.0/events/upcoming/')
   })
 
   it('does not serve the dated bootstrap snapshot as upcoming on a 429 without cache', async () => {
@@ -296,7 +345,7 @@ describe('fresh mission data API', () => {
             reusable: true,
             length: 70,
             diameter: 12.2,
-            launch_cost: '90000000',
+            launch_cost: 90000000,
             leo_capacity: 63800,
             gto_capacity: 26700,
             total_launch_count: 12,
@@ -314,7 +363,7 @@ describe('fresh mission data API', () => {
                 attempt: true,
                 description: 'Return to launch site.',
                 type: { name: 'Return to Launch Site', abbrev: 'RTLS' },
-                location: { name: 'Landing Zone 2' },
+                landing_location: { name: 'Landing Zone 2' },
               },
             },
           ],
@@ -325,7 +374,7 @@ describe('fresh mission data API', () => {
           wiki_url: 'https://example.com/pad',
           map_url: 'https://example.com/map',
         },
-        infoURLs: [
+        info_urls: [
           {
             title: 'Official mission page',
             description: null,
@@ -335,7 +384,7 @@ describe('fresh mission data API', () => {
             start_time: null,
           },
         ],
-        vidURLs: [],
+        vid_urls: [],
         timeline: [
           {
             type: { abbrev: 'Liftoff', description: 'First upward movement.' },
@@ -353,8 +402,14 @@ describe('fresh mission data API', () => {
         .expect(200)
 
       expect(response.body.rocketDetails.leoCapacityKg).toBe(63800)
+      expect(response.body.rocketDetails.launchCostUsd).toBe(90000000)
       expect(response.body.stages[0].serialNumber).toBe('B1072')
+      expect(response.body.stages[0].landing.location).toBe('Landing Zone 2')
+      expect(response.body.links[0].url).toBe('https://example.com/mission')
       expect(response.body.timeline[0].label).toBe('Liftoff')
+      expect(String(fetchMock.mock.calls[0][0])).toContain(
+        '/2.3.0/launches/521f3a1c-f977-4306-9b7f-495858719adf/',
+      )
   })
 
   it('rejects unsafe mission detail identifiers without calling LL2', async () => {
@@ -491,6 +546,42 @@ describe('fresh mission data API', () => {
     expect(response.body.error.code).toBe('UPSTREAM_INVALID_SHAPE')
   })
 
+  it('serves the dated fallback for success rate when LL2 throttles (429)', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          detail: 'Request was throttled. Expected available in 600 seconds.',
+        }),
+        { status: 429, headers: { 'content-type': 'application/json' } },
+      ),
+    )
+    const app = createApp({ fetchImpl: fetchMock, starlinkCachePath: null, ll2CachePath: null })
+
+    const response = await request(app)
+      .get('/api/stats/success-rate-by-rocket')
+      .expect(200)
+    expect(response.body).toMatchObject({
+      windowYears: 5,
+      stale: true,
+      source: 'fallback',
+    })
+    expect(Array.isArray(response.body.rockets)).toBe(true)
+    for (const rocket of response.body.rockets) {
+      expect(Number.isFinite(rocket.successRate ?? 0)).toBe(true)
+      expect(rocket.terminalLaunches).toBe(
+        rocket.successfulLaunches + rocket.failedLaunches + rocket.partialLaunches,
+      )
+    }
+
+    const cacheStatus = await request(app).get('/api/cache').expect(200)
+    const source = cacheStatus.body.sources.find(
+      (entry: { key: string }) => entry.key === 'll2:success-rate-by-rocket',
+    )
+    expect(source).toBeTruthy()
+    expect(source.nextAttemptReason).toBe('LL2 rate-limit window')
+    expect(Date.parse(source.nextAttemptAt)).toBeGreaterThan(Date.now())
+  })
+
   it('backs off after a Space-Track cooldown response', async () => {
     const fetchMock = createSpaceTrackFetchMock(
       () => new Response('Download cooldown active', { status: 403 }),
@@ -589,7 +680,7 @@ describe('/api/stats — roster des boosters sous rate limit LL2', () => {
       if (url.includes('/landings/')) {
         return new Response('rate limited', { status: 429 })
       }
-      if (url.includes('/launcher/')) {
+      if (url.includes('/launchers/')) {
         return new Response(
           JSON.stringify(
             fixture(

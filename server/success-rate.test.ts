@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CacheStore } from './cache-store.js'
 import {
   classifyLaunchStatus,
@@ -65,9 +65,17 @@ function ll2Launch(
   }
 }
 
+type Ll2FetchOptions = {
+  statusesStatus?: number
+  launchesStatus?: number
+  /** Pages à partir de cet index (0-based) qui répondent 429 throttled. */
+  throttledFromPage?: number
+  statusesPayload?: typeof STATUSES
+}
+
 function ll2Fetch(
   pages: Array<ReturnType<typeof ll2Launch>[]>,
-  options: { statusesStatus?: number; launchesStatus?: number } = {},
+  options: Ll2FetchOptions = {},
 ) {
   return vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input)
@@ -75,12 +83,25 @@ function ll2Fetch(
       if (options.statusesStatus && options.statusesStatus !== 200) {
         return new Response('rate limited', { status: options.statusesStatus })
       }
-      return new Response(JSON.stringify(STATUSES), {
+      return new Response(JSON.stringify(options.statusesPayload ?? STATUSES), {
         status: 200,
         headers: { 'content-type': 'application/json' },
       })
     }
     if (url.includes('/launches/')) {
+      const offsetMatch = url.match(/offset=(\d+)/)
+      const pageIndex = offsetMatch ? Number(offsetMatch[1]) / 100 : 0
+      if (
+        options.throttledFromPage != null &&
+        pageIndex >= options.throttledFromPage
+      ) {
+        return new Response(
+          JSON.stringify({
+            detail: 'Request was throttled. Expected available in 120 seconds.',
+          }),
+          { status: 429, headers: { 'content-type': 'application/json' } },
+        )
+      }
       if (options.launchesStatus && options.launchesStatus !== 200) {
         return new Response(
           JSON.stringify({
@@ -89,8 +110,6 @@ function ll2Fetch(
           { status: options.launchesStatus, headers: { 'content-type': 'application/json' } },
         )
       }
-      const offsetMatch = url.match(/offset=(\d+)/)
-      const pageIndex = offsetMatch ? Number(offsetMatch[1]) / 100 : 0
       const results = pages[pageIndex] ?? []
       const next =
         pageIndex + 1 < pages.length
@@ -313,6 +332,39 @@ describe('SuccessRateService', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined)
   })
 
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  // Horloge contrôlée : le service lit Date.now() pour TTL/cooldown et
+  // le `now` injecté pour la fenêtre. Les deux restent synchronisés.
+  let nowMs = 0
+  function useClock(startIso: string) {
+    nowMs = Date.parse(startIso)
+    vi.spyOn(Date, 'now').mockImplementation(() => nowMs)
+  }
+  function advanceClock(ms: number) {
+    nowMs += ms
+  }
+  function clockedService(
+    fetchMock: ReturnType<typeof ll2Fetch>,
+    cache: MemoryCache,
+  ) {
+    return new SuccessRateService(
+      fetchMock as unknown as typeof fetch,
+      cache,
+      () => new Date(nowMs),
+    )
+  }
+  function countCalls(
+    fetchMock: ReturnType<typeof ll2Fetch>,
+    fragment: string,
+  ) {
+    return fetchMock.mock.calls.filter((call) =>
+      String(call[0]).includes(fragment),
+    ).length
+  }
+
   it('paginer, filtrer le provider, classer via les statuts distants', async () => {
     const fetchMock = ll2Fetch([
       [ll2Launch('Falcon 9', 3), ll2Launch('Falcon 9', 4), ll2Launch('Ariane 6', 3, IN_WINDOW, 'Arianespace')],
@@ -357,6 +409,7 @@ describe('SuccessRateService', () => {
   })
 
   it('429 sur les lancements : fallback daté cohérent, puis cooldown sans nouvel appel', async () => {
+    const before = Date.now()
     const fetchMock = ll2Fetch([], { launchesStatus: 429 })
     const service = new SuccessRateService(fetchMock as unknown as typeof fetch, memoryCache())
 
@@ -373,9 +426,13 @@ describe('SuccessRateService', () => {
     })
     expect(first.value.fetchedAt).toBe(SUCCESS_RATE_BOOTSTRAP.fetchedAt)
     expect(first.value.rockets.every((r) => !Number.isNaN(r.successRate ?? 0))).toBe(true)
-    // Le délai lu dans le corps du 429 (« available in 120 seconds ») borne le cooldown.
-    expect(service.getRetryAt()).toBeGreaterThan(Date.now())
-    expect(service.getRetryAt()!).toBeLessThanOrEqual(Date.now() + 121_000)
+    // Cooldown : borne basse = retryAt lu dans le corps du 429
+    // (« available in 120 seconds »), mais le 1er échec consécutif impose
+    // déjà le backoff de base (1 h) — jamais de retentative au 1er créneau.
+    const retryAt = service.getRetryAt()
+    expect(retryAt).not.toBeNull()
+    expect(retryAt!).toBeGreaterThanOrEqual(before + 120_000)
+    expect(retryAt!).toBeLessThanOrEqual(before + 3_600_000 + 5_000)
 
     const callsAfterFirst = fetchMock.mock.calls.length
     const second = await service.getSuccessRateByRocket()
@@ -417,5 +474,103 @@ describe('SuccessRateService', () => {
     const degraded = await failing.getSuccessRateByRocket()
     expect(degraded.stale).toBe(true)
     expect(degraded.value.rockets[0]).toMatchObject({ rocket: 'Falcon 9', successRate: 100 })
+  })
+
+  it('429 en page 2 : aucun cache écrit, cooldown croissant, reset au succès', async () => {
+    useClock('2026-12-07T00:00:00.000Z')
+    const t0 = nowMs
+    const options: Ll2FetchOptions = { throttledFromPage: 1 }
+    const fetchMock = ll2Fetch(
+      [[ll2Launch('Falcon 9', 3)], [ll2Launch('Falcon 9', 4)]],
+      options,
+    )
+    const cache = memoryCache()
+    const service = clockedService(fetchMock, cache)
+
+    // 1er échec : page 1 OK puis 429 en page 2 (« available in 120 s »).
+    const first = await service.getSuccessRateByRocket()
+    expect(first.stale).toBe(true)
+    expect(first.value.source).toBe('fallback')
+    expect(countCalls(fetchMock, '/launches/')).toBe(2)
+    // Tout-ou-rien : le progrès de la page 1 n'est jamais caché.
+    expect(cache.entries.has('ll2:success-rate-by-rocket')).toBe(false)
+    const retryAt1 = service.getRetryAt()
+    expect(retryAt1).not.toBeNull()
+    // Borne basse retryAt (t0+120 s) dépassée par le backoff de base (1 h).
+    expect(retryAt1!).toBeGreaterThanOrEqual(t0 + 120_000)
+    expect(retryAt1).toBe(t0 + 3_600_000)
+
+    // 2e échec consécutif, juste après la fenêtre : cooldown plus long (2 h),
+    // et toujours aucun appel statuts supplémentaire (cache 24 h).
+    advanceClock(3_600_000)
+    expect(countCalls(fetchMock, '/config/launch_statuses/')).toBe(1)
+    const second = await service.getSuccessRateByRocket()
+    expect(second.stale).toBe(true)
+    expect(cache.entries.has('ll2:success-rate-by-rocket')).toBe(false)
+    const retryAt2 = service.getRetryAt()
+    expect(retryAt2).toBe(nowMs + 7_200_000)
+    expect(retryAt2! - nowMs).toBeGreaterThan(retryAt1! - t0)
+    expect(countCalls(fetchMock, '/config/launch_statuses/')).toBe(1)
+
+    // Après la fenêtre, le throttle se lève : succès complet, stale:false.
+    options.throttledFromPage = undefined
+    advanceClock(7_200_000)
+    const third = await service.getSuccessRateByRocket()
+    expect(third.stale).toBe(false)
+    expect(third.value).toMatchObject({
+      source: 'll2',
+      stale: false,
+      fetchedAt: new Date(nowMs).toISOString(),
+    })
+    expect(third.value.rockets[0]).toMatchObject({
+      rocket: 'Falcon 9',
+      successfulLaunches: 1,
+      failedLaunches: 1,
+      successRate: 50,
+    })
+    expect(cache.entries.has('ll2:success-rate-by-rocket')).toBe(true)
+    expect(service.getRetryAt()).toBeNull()
+
+    // Reset prouvé : après expiration du TTL (6 h) et nouvel échec, le
+    // cooldown repart de la base (1 h), pas de 4 h.
+    advanceClock(6 * 3_600_000 + 1_000)
+    options.throttledFromPage = 0
+    const fourth = await service.getSuccessRateByRocket()
+    expect(fourth.stale).toBe(true)
+    expect(service.getRetryAt()).toBe(nowMs + 3_600_000)
+  })
+
+  it('statuts distants : cache 24 h, repli inchangé si lecture en échec', async () => {
+    useClock('2026-12-07T00:00:00.000Z')
+    // Statut distant exotique : seul l'appel /config/ peut classer 42
+    // en succès (le nom porté par le lancement est vide). Si le cache
+    // 24 h réutilise la map, le taux reste 100 sans nouvel appel statuts.
+    const statusesPayload = {
+      count: 1,
+      next: null,
+      previous: null,
+      results: [{ id: 42, name: 'Launch Successful', abbrev: 'Success' }],
+    }
+    const fetchMock = ll2Fetch([[ll2Launch('Starship', 42)]], { statusesPayload })
+    const service = clockedService(fetchMock, memoryCache())
+
+    const first = await service.getSuccessRateByRocket()
+    expect(first.value.rockets[0]).toMatchObject({ rocket: 'Starship', successRate: 100 })
+    expect(countCalls(fetchMock, '/config/launch_statuses/')).toBe(1)
+
+    // TTL cache (6 h) expiré, TTL statuts (24 h) non : refresh des
+    // lancements seuls, classification distante toujours appliquée.
+    advanceClock(6 * 3_600_000 + 1_000)
+    const second = await service.getSuccessRateByRocket()
+    expect(second.stale).toBe(false)
+    expect(second.value.rockets[0]).toMatchObject({ rocket: 'Starship', successRate: 100 })
+    expect(countCalls(fetchMock, '/config/launch_statuses/')).toBe(1)
+    expect(countCalls(fetchMock, '/launches/')).toBe(2)
+
+    // Au-delà des 24 h : la config des statuts est relue une fois.
+    advanceClock(18 * 3_600_000 + 1_000)
+    const third = await service.getSuccessRateByRocket()
+    expect(third.stale).toBe(false)
+    expect(countCalls(fetchMock, '/config/launch_statuses/')).toBe(2)
   })
 })

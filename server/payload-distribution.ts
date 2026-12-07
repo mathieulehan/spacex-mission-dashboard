@@ -27,7 +27,8 @@ import { UpstreamError } from './upstream.js'
 
 const CACHE_TTL_MS = 6 * 60 * 60 * 1_000
 const FAILURE_COOLDOWN_MS = 60 * 60 * 1_000
-const CACHE_KEY = 'll2:payload-distribution'
+export const PAYLOAD_DISTRIBUTION_CACHE_KEY = 'll2:payload-distribution:v2'
+const CACHE_KEY = PAYLOAD_DISTRIBUTION_CACHE_KEY
 // Garde-fous de pagination : 5 pages × 100 = 500 payloads / vols maximum
 // par refresh (payloads + vols joints ≤ 10 appels, quota anonyme tenu).
 const MAX_PAYLOAD_PAGES = 5
@@ -164,7 +165,8 @@ const ll2OrbitSchema = z.object({
 })
 
 const ll2FlightSchema = z.object({
-  payload: z.object({ id: z.number() }),
+  payload: z.object({ id: z.number() }).nullable().optional(),
+  destination: z.string().nullable().optional(),
   launch: z
     .object({
       mission: z
@@ -323,7 +325,7 @@ async function retryAtFromResponse(response: Response): Promise<number | null> {
 
 export class PayloadDistributionService {
   private blockedUntil = 0
-  private inFlight: Promise<PayloadDistributionPayload> | null = null
+  private inFlight: Promise<{ value: PayloadDistributionPayload; stale: boolean }> | null = null
 
   constructor(
     private readonly fetchImpl: typeof fetch,
@@ -344,18 +346,23 @@ export class PayloadDistributionService {
       return { value: { ...cached.value, stale: false, source: 'll2' }, stale: false }
     }
     if (this.inFlight) {
-      const value = await this.inFlight
-      return { value, stale: value.stale }
+      const result = await this.inFlight
+      return { value: result.value, stale: result.stale }
     }
     if (Date.now() < this.blockedUntil) {
       return this.serveDegraded(cached?.value ?? null)
     }
 
     this.inFlight = this.refresh()
-      .then(async (value) => {
+      .then(async ({ value, orbitOk }) => {
         this.blockedUntil = 0
-        await this.cache.set(CACHE_KEY, value)
-        return value
+        // Ne pas figer en cache un résultat entièrement dégradé (0 orbite
+        // connue) : sinon le 0 serait servi 6 h. On retentera à la requête
+        // suivante, en rendant le résultat honnêtement stale.
+        if (orbitOk) {
+          await this.cache.set(CACHE_KEY, value)
+        }
+        return { value: { ...value, stale: !orbitOk }, stale: !orbitOk }
       })
       .catch(async (error: unknown) => {
         const retryAt =
@@ -368,14 +375,15 @@ export class PayloadDistributionService {
             reason: error instanceof Error ? error.message : String(error),
           }),
         )
-        return this.serveDegraded(cached?.value ?? null).value
+        const degraded = this.serveDegraded(cached?.value ?? null)
+        return { value: degraded.value, stale: degraded.stale }
       })
       .finally(() => {
         this.inFlight = null
       })
 
-    const value = await this.inFlight
-    return { value, stale: value.stale }
+    const result = await this.inFlight
+    return { value: result.value, stale: result.stale }
   }
 
   private serveDegraded(
@@ -387,24 +395,42 @@ export class PayloadDistributionService {
     return { value: PAYLOAD_DISTRIBUTION_BOOTSTRAP, stale: true }
   }
 
-  private async refresh(): Promise<PayloadDistributionPayload> {
+  private async refresh(): Promise<{
+    value: PayloadDistributionPayload
+    orbitOk: boolean
+  }> {
     const now = this.now()
     const { inputs, totalInLL2, truncated } = await this.fetchPayloads()
     // Orbite en best-effort (même patron que les statuts du taux de succès) :
     // l'échec des vols joints dégrade la seule dimension orbite, jamais les
-    // autres — `orbitKnownCount` rend la dégradation visible.
+    // autres — `orbitOk` permet à l'appelant de ne pas figer le résultat
+    // entièrement dégradé en cache.
+    let orbitOk = true
     const orbitByPayloadId = await this.fetchOrbitByPayloadId().catch(
-      () => new Map<number, string>(),
+      (error: unknown) => {
+        orbitOk = false
+        console.warn(
+          JSON.stringify({
+            timestamp: new Date().toISOString(),
+            event: 'll2_payload_orbits_unavailable',
+            reason: error instanceof Error ? error.message : String(error),
+          }),
+        )
+        return new Map<number, string>()
+      },
     )
     const distribution = computePayloadDistribution(inputs, orbitByPayloadId)
     return {
-      ...distribution,
-      totalInLL2: Math.max(totalInLL2, distribution.fetchedCount),
-      truncated:
-        truncated || distribution.fetchedCount < Math.max(totalInLL2, distribution.fetchedCount),
-      fetchedAt: now.toISOString(),
-      stale: false,
-      source: 'll2',
+      value: {
+        ...distribution,
+        totalInLL2: Math.max(totalInLL2, distribution.fetchedCount),
+        truncated:
+          truncated || distribution.fetchedCount < Math.max(totalInLL2, distribution.fetchedCount),
+        fetchedAt: now.toISOString(),
+        stale: false,
+        source: 'll2',
+      },
+      orbitOk,
     }
   }
 
@@ -475,10 +501,15 @@ export class PayloadDistributionService {
         ll2FlightsPageSchema,
       )
       for (const flight of page.results) {
+        const payloadId = flight.payload?.id
+        if (payloadId === undefined) continue
         const orbit = flight.launch?.mission?.orbit
-        const label = orbit?.name?.trim() || orbit?.abbrev?.trim()
-        if (label && !orbitByPayloadId.has(flight.payload.id)) {
-          orbitByPayloadId.set(flight.payload.id, label)
+        const label =
+          flight.destination?.trim() ||
+          orbit?.name?.trim() ||
+          orbit?.abbrev?.trim()
+        if (label && !orbitByPayloadId.has(payloadId)) {
+          orbitByPayloadId.set(payloadId, label)
         }
       }
       next = page.next

@@ -5,6 +5,7 @@ import {
   PayloadDistributionService,
   payloadDistributionSchema,
   PAYLOAD_DISTRIBUTION_BOOTSTRAP,
+  PAYLOAD_DISTRIBUTION_CACHE_KEY,
   type PayloadDistributionInput,
 } from './payload-distribution.js'
 
@@ -71,9 +72,14 @@ function ll2Payload(
   }
 }
 
-function ll2Flight(payloadId: number, orbitName?: string | null) {
+function ll2Flight(
+  payloadId: number,
+  orbitName?: string | null,
+  destination?: string | null,
+) {
   return {
     payload: { id: payloadId },
+    ...(destination !== undefined ? { destination } : {}),
     launch: {
       mission: {
         orbit: orbitName ? { name: orbitName, abbrev: null } : null,
@@ -277,7 +283,7 @@ describe('PayloadDistributionService', () => {
       expect(dimension.reduce((acc, c) => acc + c.count, 0)).toBe(3)
     }
     // Le contrat de cache est réutilisable tel quel.
-    const cached = await cache.get('ll2:payload-distribution', (await import('./payload-distribution.js')).payloadDistributionSchema)
+    const cached = await cache.get(PAYLOAD_DISTRIBUTION_CACHE_KEY, (await import('./payload-distribution.js')).payloadDistributionSchema)
     expect(cached?.value.fetchedCount).toBe(3)
   })
 
@@ -295,18 +301,50 @@ describe('PayloadDistributionService', () => {
     expect(value.byOperator).toEqual([{ label: 'SpaceX', count: 500 }])
   })
 
-  it('vols en échec (best-effort) : payloads servis, orbite entièrement inconnue', async () => {
+  it('utilise destination quand l\'orbite du lancement est absente', async () => {
     const fetchImpl = ll2Fetch({
       payloadPages: [[ll2Payload(1), ll2Payload(2)]],
-      flightsStatus: 429,
+      flightPages: [
+        [
+          // Pas de `launch` du tout : le champ `destination` suffit.
+          { payload: { id: 1 }, destination: 'Sun–Earth L2' },
+          ll2Flight(2, 'LEO'),
+        ],
+      ],
+      totalCount: 2,
     })
     const service = new PayloadDistributionService(fetchImpl, memoryCache())
     const { value } = await service.getPayloadDistribution()
 
-    expect(value.source).toBe('ll2')
-    expect(value.fetchedCount).toBe(2)
-    expect(value.orbitKnownCount).toBe(0)
-    expect(value.byOrbit).toEqual([{ label: 'Inconnu', count: 2 }])
+    expect(value.orbitKnownCount).toBe(2)
+    expect(value.byOrbit).toEqual([
+      { label: 'LEO', count: 1 },
+      { label: 'Sun–Earth L2', count: 1 },
+    ])
+  })
+
+  it('vols en échec (best-effort) : résultat stale, non mis en cache, retenté', async () => {
+    const cache = memoryCache()
+    const fetchImpl = ll2Fetch({
+      payloadPages: [[ll2Payload(1), ll2Payload(2)]],
+      flightsStatus: 429,
+    })
+    const service = new PayloadDistributionService(fetchImpl, cache)
+    const first = await service.getPayloadDistribution()
+
+    expect(first.value.source).toBe('ll2')
+    expect(first.value.fetchedCount).toBe(2)
+    expect(first.value.orbitKnownCount).toBe(0)
+    expect(first.value.byOrbit).toEqual([{ label: 'Inconnu', count: 2 }])
+    expect(first.stale).toBe(true)
+    // Un 0 connu n'est pas figé 6 h : la prochaine requête retente.
+    expect(cache.entries.has(PAYLOAD_DISTRIBUTION_CACHE_KEY)).toBe(false)
+
+    const callsAfterFirst = fetchImpl.mock.calls.length
+    const second = await service.getPayloadDistribution()
+    expect(fetchImpl.mock.calls.length).toBe(callsAfterFirst + 2)
+    expect(second.stale).toBe(true)
+    expect(second.value.orbitKnownCount).toBe(0)
   })
 
   it('429 amont (délai lu dans le corps) : fallback embarqué + cooldown sans nouvel appel', async () => {
@@ -350,7 +388,7 @@ describe('PayloadDistributionService', () => {
 
   it('amont en échec avec cache périmé : valeur cache servie en stale', async () => {
     const cache = memoryCache()
-    cache.entries.set('ll2:payload-distribution', {
+    cache.entries.set(PAYLOAD_DISTRIBUTION_CACHE_KEY, {
       value: {
         ...PAYLOAD_DISTRIBUTION_BOOTSTRAP,
         fetchedCount: 4,

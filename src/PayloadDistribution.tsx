@@ -1,5 +1,6 @@
+import { useLocale } from './i18n/LocaleProvider';
+import type { TKey } from './i18n/fr';
 import { formatSnapshotDate } from './statsContract';
-import { formatStatNumber } from './utils';
 import { usePayloadDistributionQuery } from './usePayloadDistributionQuery';
 import type { PayloadDistribution, PayloadDistributionCategory } from './types';
 
@@ -30,6 +31,7 @@ function DimensionList({
   categories: PayloadDistributionCategory[];
   total: number;
 }) {
+  const { t, formatNumber, formatPercent } = useLocale();
   const visible = categories.slice(0, MAX_ROWS_PER_DIMENSION);
   const hiddenCount = categories.length - visible.length;
   const max = visible.reduce((acc, c) => Math.max(acc, c.count), 0);
@@ -37,7 +39,7 @@ function DimensionList({
     <div className="payload-dist__dimension">
       <p className="payload-dist__dimension-title">{title}</p>
       {visible.length === 0 ? (
-        <p className="payload-dist__empty-row">Aucune donnée.</p>
+        <p className="payload-dist__empty-row">{t('payload.noData')}</p>
       ) : (
         <ul className="payload-dist__list">
           {visible.map(category => {
@@ -48,13 +50,21 @@ function DimensionList({
                 <div className="payload-dist__head">
                   <span className="payload-dist__name">{category.label}</span>
                   <span className="payload-dist__count">
-                    {`${formatStatNumber(category.count, 0)} (${formatStatNumber(pct, 1)} %)`}
+                    {t('payload.rowCount', {
+                      count: formatNumber(category.count, 0),
+                      share: formatPercent(pct, 1),
+                    })}
                   </span>
                 </div>
                 <div
                   className="payload-dist__track"
                   role="img"
-                  aria-label={`${title} ${category.label} : ${formatStatNumber(category.count, 0)} payloads, soit ${formatStatNumber(pct, 1)} % des payloads affichés`}
+                  aria-label={t('payload.rowAria', {
+                    count: category.count,
+                    title,
+                    label: category.label,
+                    share: formatPercent(pct, 1),
+                  })}
                 >
                   <div
                     className="payload-dist__fill"
@@ -68,30 +78,38 @@ function DimensionList({
         </ul>
       )}
       {hiddenCount > 0 && (
-        <p className="payload-dist__more">
-          + {formatStatNumber(hiddenCount, 0)} autre{hiddenCount > 1 ? 's' : ''} catégorie{hiddenCount > 1 ? 's' : ''}
-        </p>
+        <p className="payload-dist__more">{t('payload.moreCategories', { count: hiddenCount })}</p>
       )}
     </div>
   );
 }
 
 export function PayloadDistributionPanel() {
+  const { t, locale, formatNumber } = useLocale();
   const query = usePayloadDistributionQuery();
   const data: PayloadDistribution | undefined = query.data;
+
+  const dimensions: Array<{ titleKey: TKey; categories: PayloadDistributionCategory[] }> = data
+    ? [
+        { titleKey: 'payload.dimOrbit', categories: data.byOrbit },
+        { titleKey: 'payload.dimOperator', categories: data.byOperator },
+        { titleKey: 'payload.dimType', categories: data.byType },
+        { titleKey: 'payload.dimManufacturer', categories: data.byManufacturer },
+      ]
+    : [];
+
+  const fetchedLabel = (count: number) => t('payload.payloads', { count });
 
   return (
     <div className="stat-chart-panel payload-dist-panel" aria-busy={query.isPending ? 'true' : undefined}>
       <p className="panel-label">
-        Répartition des payloads
-        {data && data.fetchedCount > 0
-          ? ` · ${formatStatNumber(data.fetchedCount, 0)} payloads`
-          : ''}
+        {t('payload.title')}
+        {data && data.fetchedCount > 0 ? ` · ${fetchedLabel(data.fetchedCount)}` : ''}
       </p>
 
       {query.isPending ? (
         <>
-          <p role="status">Chargement de la répartition des payloads…</p>
+          <p role="status">{t('payload.loading')}</p>
           <div className="payload-dist__skeleton" aria-hidden="true">
             {[0, 1, 2].map(i => (
               <div className="payload-dist__skeleton-row" key={i}><i /><i /></div>
@@ -100,36 +118,43 @@ export function PayloadDistributionPanel() {
         </>
       ) : query.isError || !data ? (
         <div className="payload-dist__unavailable">
-          <p role="status">Répartition des payloads indisponible pour le moment.</p>
+          <p role="status">{t('payload.unavailable')}</p>
           <button
             type="button"
-            aria-label="Réessayer la répartition des payloads"
+            aria-label={t('payload.retryAria')}
             onClick={() => query.refetch()}
           >
-            Réessayer
+            {t('common.retry')}
           </button>
         </div>
       ) : data.fetchedCount === 0 ? (
-        <p role="status">Aucun payload retourné pour le moment.</p>
+        <p role="status">{t('payload.empty')}</p>
       ) : (
         <>
           <div className="payload-dist__grid">
-            <DimensionList title="Orbite" categories={data.byOrbit} total={data.fetchedCount} />
-            <DimensionList title="Opérateur" categories={data.byOperator} total={data.fetchedCount} />
-            <DimensionList title="Type" categories={data.byType} total={data.fetchedCount} />
-            <DimensionList title="Fabricant" categories={data.byManufacturer} total={data.fetchedCount} />
+            {dimensions.map(({ titleKey, categories }) => (
+              <DimensionList key={titleKey} title={t(titleKey)} categories={categories} total={data.fetchedCount} />
+            ))}
           </div>
           <p className="payload-dist__note">
             {data.truncated && data.totalInLL2 > data.fetchedCount
-              ? `${formatStatNumber(data.fetchedCount, 0)} payloads les plus récents sur ${formatStatNumber(data.totalInLL2, 0)} référencés par LL2. `
-              : `${formatStatNumber(data.fetchedCount, 0)} payloads référencés par LL2. `}
-            Orbite connue pour {formatStatNumber(data.orbitKnownCount, 0)} payload
-            {data.orbitKnownCount > 1 ? 's' : ''} sur {formatStatNumber(data.fetchedCount, 0)} (via les vols
-            LL2, couverture partielle) ; le reste est en « Inconnu ».
+              ? t('payload.noteTruncated', {
+                  count: data.fetchedCount,
+                  fetched: fetchedLabel(data.fetchedCount),
+                  total: formatNumber(data.totalInLL2, 0),
+                })
+              : t('payload.noteFull', {
+                  count: data.fetchedCount,
+                  fetched: fetchedLabel(data.fetchedCount),
+                })}
+            {t('payload.noteOrbitKnown', {
+              count: data.orbitKnownCount,
+              total: formatNumber(data.fetchedCount, 0),
+            })}
+            {' '}
             {data.source === 'fallback' &&
-              ` Instantané de secours du ${formatSnapshotDate(data.fetchedAt)}.`}{' '}
-            LL2 n’est pas un recensement exhaustif type SATCAT : ne pas lire ces
-            comptes comme des totaux orbitaux.
+              `${t('payload.fallbackSnapshot', { date: formatSnapshotDate(data.fetchedAt, locale) })} `}
+            {t('payload.noteDisclaimer')}
           </p>
         </>
       )}

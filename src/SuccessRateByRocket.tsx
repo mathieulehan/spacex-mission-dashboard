@@ -1,33 +1,42 @@
+import { useLocale } from './i18n/LocaleProvider';
 import { formatSnapshotDate } from './statsContract';
-import { formatStatNumber } from './utils';
 import { useSuccessRateByRocketQuery } from './useSuccessRateQuery';
 import type { RocketSuccessRate } from './types';
 
 /**
  * Panneau « Taux de succès par fusée » du bloc Performance existant.
  * Requête indépendante de `/api/stats` : son chargement ou son échec ne
- * bloque jamais les compteurs principaux. Aucun SVG ici (barres HTML) —
- * les graphiques SVG du bloc restent ceux des lancements/sites.
+ * bloque jamais les compteurs principaux. Aucun SVG ici (barres HTML) — les
+ * graphiques SVG du bloc restent ceux des lancements/sites.
  */
 
-function excludedNote(rocket: RocketSuccessRate): string {
-  const parts: string[] = [];
-  if (rocket.inFlightLaunches > 0) {
-    parts.push(`${formatStatNumber(rocket.inFlightLaunches, 0)} en vol`);
-  }
-  if (rocket.payloadDeployedLaunches > 0) {
-    parts.push(`${formatStatNumber(rocket.payloadDeployedLaunches, 0)} déployé${rocket.payloadDeployedLaunches > 1 ? 's' : ''}`);
-  }
-  return parts.length > 0 ? ` · + ${parts.join(', ')} (hors taux)` : '';
-}
-
 function RocketRow({ rocket }: { rocket: RocketSuccessRate }) {
+  const { t, formatNumber, formatPercent } = useLocale();
   const rate = rocket.successRate;
-  const rateLabel = rate === null ? '—' : `${formatStatNumber(rate, 2)} %`;
+  const rateLabel = rate === null ? '—' : formatPercent(rate, 2);
   const barLabel =
     rate === null
-      ? `${rocket.rocket} : aucun lancement terminé sur la période`
-      : `${rocket.rocket} : ${formatStatNumber(rate, 2)} % de succès (${formatStatNumber(rocket.successfulLaunches, 0)} sur ${formatStatNumber(rocket.terminalLaunches, 0)} lancements terminés)`;
+      ? t('successRate.noneCompletedAria', { rocket: rocket.rocket })
+      : t('successRate.barAria', {
+          count: rocket.terminalLaunches,
+          rocket: rocket.rocket,
+          rate: formatPercent(rate, 2),
+          successful: formatNumber(rocket.successfulLaunches, 0),
+          terminal: formatNumber(rocket.terminalLaunches, 0),
+        });
+
+  const excludedParts: string[] = [];
+  if (rocket.inFlightLaunches > 0) {
+    excludedParts.push(t('successRate.inFlight', { count: rocket.inFlightLaunches }));
+  }
+  if (rocket.payloadDeployedLaunches > 0) {
+    excludedParts.push(t('successRate.deployed', { count: rocket.payloadDeployedLaunches }));
+  }
+  const excludedNote =
+    excludedParts.length > 0
+      ? ` · + ${excludedParts.join(', ')} ${t('successRate.excluded')}`
+      : '';
+
   return (
     <li className="success-rate__row">
       <div className="success-rate__head">
@@ -42,26 +51,33 @@ function RocketRow({ rocket }: { rocket: RocketSuccessRate }) {
         />
       </div>
       <span className="success-rate__sub">
-        {`${formatStatNumber(rocket.successfulLaunches, 0)} réussis sur ${formatStatNumber(rocket.terminalLaunches, 0)} terminés`}
-        {excludedNote(rocket)}
+        {t('successRate.sub', {
+          successful: formatNumber(rocket.successfulLaunches, 0),
+          terminal: formatNumber(rocket.terminalLaunches, 0),
+        })}
+        {excludedNote}
       </span>
     </li>
   );
 }
 
 export function SuccessRateByRocketPanel() {
+  const { t, locale, formatNumber } = useLocale();
   const query = useSuccessRateByRocketQuery();
   const data = query.data;
 
   return (
     <div className="stat-chart-panel success-rate-panel" aria-busy={query.isPending ? 'true' : undefined}>
       <p className="panel-label">
-        Taux de succès par fusée · {data ? `${data.windowYears} dernières années` : '5 dernières années'}
+        {t('successRate.title')} ·{' '}
+        {t('successRate.window', {
+          years: formatNumber(data ? data.windowYears : 5, 0),
+        })}
       </p>
 
       {query.isPending ? (
         <>
-          <p role="status">Chargement du taux de succès par fusée…</p>
+          <p role="status">{t('successRate.loading')}</p>
           <div className="success-rate__skeleton" aria-hidden="true">
             {[0, 1, 2].map(i => (
               <div className="success-rate__skeleton-row" key={i}><i /><i /></div>
@@ -70,18 +86,18 @@ export function SuccessRateByRocketPanel() {
         </>
       ) : query.isError || !data ? (
         <div className="success-rate__unavailable">
-          <p role="status">Taux de succès par fusée indisponible pour le moment.</p>
+          <p role="status">{t('successRate.unavailable')}</p>
           <button
             type="button"
-            aria-label="Réessayer le taux de succès par fusée"
+            aria-label={t('successRate.retryAria')}
             onClick={() => query.refetch()}
           >
-            Réessayer
+            {t('common.retry')}
           </button>
         </div>
       ) : data.rockets.length === 0 ? (
         <p role="status">
-          Aucun lancement terminé sur les {data.windowYears} dernières années.
+          {t('successRate.empty', { years: formatNumber(data.windowYears, 0) })}
         </p>
       ) : (
         <>
@@ -91,10 +107,9 @@ export function SuccessRateByRocketPanel() {
             ))}
           </ul>
           <p className="success-rate__note">
-            Taux calculé sur les lancements terminés (succès, échecs, partiels) ;
-            les lancements en vol ou déployés sont comptés à part, hors taux.
+            {t('successRate.note')}
             {data.source === 'fallback' &&
-              ` Instantané de secours du ${formatSnapshotDate(data.fetchedAt)}.`}
+              ` ${t('successRate.fallbackSnapshot', { date: formatSnapshotDate(data.fetchedAt, locale) })}`}
           </p>
         </>
       )}

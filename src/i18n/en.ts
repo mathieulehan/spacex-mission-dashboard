@@ -36,6 +36,8 @@ export const en: Record<keyof Dictionary, string> = {
   'common.shown_other': '{count} shown',
   'common.flights_one': '{count} flight',
   'common.flights_other': '{count} flights',
+  'common.flightsWord_one': 'flight',
+  'common.flightsWord_other': 'flights',
   'countdown.days': 'days',
   'countdown.hours': 'hours',
   'countdown.minutes': 'minutes',
@@ -300,11 +302,11 @@ export const en: Record<keyof Dictionary, string> = {
   'payload.moreCategories_one': '+ {count} more category',
   'payload.moreCategories_other': '+ {count} more categories',
   'payload.noteTruncated_one':
-    '{fetched} most recent payload of {total} referenced by LL2. ',
+    '{fetched} most recent of {total} referenced by LL2. ',
   'payload.noteTruncated_other':
-    '{fetched} most recent payloads of {total} referenced by LL2. ',
-  'payload.noteFull_one': '{fetched} payload referenced by LL2. ',
-  'payload.noteFull_other': '{fetched} payloads referenced by LL2. ',
+    '{fetched} most recent of {total} referenced by LL2. ',
+  'payload.noteFull_one': '{fetched} referenced by LL2. ',
+  'payload.noteFull_other': '{fetched} referenced by LL2. ',
   'payload.noteOrbitKnown_one':
     'Orbit known for {count} payload of {total} (via LL2 flights, partial coverage); the rest is listed as “Unknown”.',
   'payload.noteOrbitKnown_other':

@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { StatsDashboard } from './StatsDashboard'
 import { BoostersSection } from './BoostersSection'
+import { LocaleProvider } from './i18n/LocaleProvider'
 import rawStats from './test/fixtures/stats-api.json'
 
 let payload: unknown = rawStats
@@ -23,19 +24,23 @@ function renderDashboard() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
+  // Locale épinglée FR (D8) : les assertions de ce fichier sont en français.
   return render(
     <QueryClientProvider client={client}>
-      <StatsDashboard />
+      <LocaleProvider initialLocale="fr">
+        <StatsDashboard />
+      </LocaleProvider>
     </QueryClientProvider>,
   )
 }
 
 function statsText() {
-  return document.getElementById('stats')?.textContent ?? ''
+  // Intl percent FR utilise une espace insécable (variante selon l’ICU).
+  return (document.getElementById('stats')?.textContent ?? '').replace(/\s+/g, ' ')
 }
 
 /** Valeurs définitives attendues pour la fixture (ordre des 4 cartes). */
-const EXPECTED_VALUES = ['721', '98,34%', '338', '111']
+const EXPECTED_VALUES = ['721', '98,34 %', '338', '111']
 
 /** Contraste WCAG entre deux couleurs hexadécimales (pour le focus visible). */
 function contrastRatio(a: string, b: string): number {
@@ -64,7 +69,7 @@ describe('StatsDashboard ↔ payload réel de /api/stats', () => {
   it('affiche les 4 compteurs et les taux avec leurs décimales', async () => {
     renderDashboard()
 
-    expect(await screen.findByText('98,34%')).toBeInTheDocument()
+    expect(await screen.findByText('98,34 %')).toBeInTheDocument()
     const text = statsText()
     expect(text).toContain('721') // Lancements totaux
     expect(text).toContain('709 sur 721 missions')
@@ -80,7 +85,7 @@ describe('StatsDashboard ↔ payload réel de /api/stats', () => {
 
     renderDashboard()
 
-    expect(await screen.findByText('98,34%')).toBeInTheDocument()
+    expect(await screen.findByText('98,34 %')).toBeInTheDocument()
     expect(statsText()).toContain('130 / 145 (89,66 %)')
     expect(statsText()).not.toMatch(/NaN|undefined|Infinity/)
   })
@@ -90,8 +95,8 @@ describe('StatsDashboard ↔ payload réel de /api/stats', () => {
 
     expect((await screen.findAllByText(/LZ1/)).length).toBeGreaterThan(0)
     const text = statsText()
-    expect(text).toContain('53 (98,15%)')
-    expect(text).toContain('663/686 tentatives')
+    expect(text).toContain('53 (98,15 %)')
+    expect(text).toContain('663/ 686 tentatives')
     expect(text).toContain('96,65')
     expect(text).toContain('37 vols · B1067')
     expect(text).not.toContain('Boosters actifs')
@@ -155,17 +160,17 @@ describe('StatsDashboard — compteurs factuels, sans valeurs intermédiaires', 
 
     renderDashboard()
 
-    expect(await screen.findByText('98,34%')).toBeInTheDocument()
+    expect(await screen.findByText('98,34 %')).toBeInTheDocument()
     // Aucune frame d'animation : les chiffres ne « montent » jamais.
     expect(raf).not.toHaveBeenCalled()
-    expect([...document.querySelectorAll('.stat-card__value')].map(v => v.textContent))
+    expect([...document.querySelectorAll('.stat-card__value')].map(v => v.textContent?.replace(/\s+/g, ' ')))
       .toEqual(EXPECTED_VALUES)
   })
 
   it('expose chaque valeur définitive comme région live annoncée une seule fois', async () => {
     renderDashboard()
 
-    expect(await screen.findByText('98,34%')).toBeInTheDocument()
+    expect(await screen.findByText('98,34 %')).toBeInTheDocument()
     const values = document.querySelectorAll('.stat-card__value')
     expect(values).toHaveLength(4)
     values.forEach(value => {
@@ -173,13 +178,13 @@ describe('StatsDashboard — compteurs factuels, sans valeurs intermédiaires', 
       expect(value).toHaveAttribute('aria-atomic', 'true')
     })
     // Le contenu de la région live est la valeur finale, sans état transitoire.
-    expect([...values].map(v => v.textContent)).toEqual(EXPECTED_VALUES)
+    expect([...values].map(v => v.textContent?.replace(/\s+/g, ' '))).toEqual(EXPECTED_VALUES)
   })
 
   it('relie chaque valeur définitive à son sous-label par un id unique', async () => {
     renderDashboard()
 
-    expect(await screen.findByText('98,34%')).toBeInTheDocument()
+    expect(await screen.findByText('98,34 %')).toBeInTheDocument()
     const cards = [...document.querySelectorAll('.stat-card')]
     expect(cards).toHaveLength(4)
     const ids = cards.map(card => {
@@ -198,12 +203,12 @@ describe('StatsDashboard — compteurs factuels, sans valeurs intermédiaires', 
   it('garde valeur et sous-label cohérents dès le premier rendu', async () => {
     renderDashboard()
 
-    expect(await screen.findByText('98,34%')).toBeInTheDocument()
+    expect(await screen.findByText('98,34 %')).toBeInTheDocument()
     // 709 / 721 = 98,34 % : le sous-label et le taux sont issus du même payload.
     expect(statsText()).toContain('709 sur 721 missions')
     expect(statsText()).not.toContain('58,')
     expect(statsText()).not.toContain('437')
-    expect(statsText()).not.toContain(' 0,00%')
+    expect(statsText()).not.toMatch(/(^|\s)0,00 %/)
   })
 
   it('affiche la valeur finale immédiatement sous prefers-reduced-motion: reduce', async () => {
@@ -221,8 +226,8 @@ describe('StatsDashboard — compteurs factuels, sans valeurs intermédiaires', 
     renderDashboard()
 
     // Aucune animation à désactiver : la valeur cible est déjà dans le DOM.
-    expect(await screen.findByText('98,34%')).toBeInTheDocument()
-    expect([...document.querySelectorAll('.stat-card__value')].map(v => v.textContent))
+    expect(await screen.findByText('98,34 %')).toBeInTheDocument()
+    expect([...document.querySelectorAll('.stat-card__value')].map(v => v.textContent?.replace(/\s+/g, ' ')))
       .toEqual(EXPECTED_VALUES)
   })
 
@@ -244,8 +249,8 @@ describe('StatsDashboard — compteurs factuels, sans valeurs intermédiaires', 
     expect(statsText()).not.toMatch(/0[,.]\d+\s*%/)
 
     resolveFetch()
-    expect(await screen.findByText('98,34%')).toBeInTheDocument()
-    expect([...document.querySelectorAll('.stat-card__value')].map(v => v.textContent))
+    expect(await screen.findByText('98,34 %')).toBeInTheDocument()
+    expect([...document.querySelectorAll('.stat-card__value')].map(v => v.textContent?.replace(/\s+/g, ' ')))
       .toEqual(EXPECTED_VALUES)
   })
 })
@@ -280,7 +285,7 @@ describe('StatsDashboard — graphiques responsive', () => {
     expect(mobile.includes('.stat-chart svg, .stat-chart__empty { height: 180px; }')).toBe(true)
 
     renderDashboard()
-    expect(await screen.findByText('98,34%')).toBeInTheDocument()
+    expect(await screen.findByText('98,34 %')).toBeInTheDocument()
 
     const svgs = document.querySelectorAll('.stat-chart svg')
     expect(svgs).toHaveLength(2)
@@ -304,7 +309,7 @@ describe('StatsDashboard — graphiques responsive', () => {
 
   it('donne aux graphiques un nom court et garde le détail dans <desc>', async () => {
     renderDashboard()
-    expect(await screen.findByText('98,34%')).toBeInTheDocument()
+    expect(await screen.findByText('98,34 %')).toBeInTheDocument()
 
     const svgs = [...document.querySelectorAll('.stat-chart svg')] as SVGSVGElement[]
     expect(svgs).toHaveLength(2)
@@ -337,7 +342,7 @@ describe('StatsDashboard — graphiques responsive', () => {
     payload = empty
 
     renderDashboard()
-    expect(await screen.findByText('98,34%')).toBeInTheDocument()
+    expect(await screen.findByText('98,34 %')).toBeInTheDocument()
     expect(screen.getByText('Aucun lancement par année disponible')).toBeInTheDocument()
     expect(screen.getByText("Aucun site d'atterrissage disponible")).toBeInTheDocument()
     expect(document.querySelectorAll('.stat-chart svg').length).toBe(0)
@@ -354,7 +359,7 @@ describe('StatsDashboard — graphiques responsive', () => {
     payload = one
 
     renderDashboard()
-    expect(await screen.findByText('98,34%')).toBeInTheDocument()
+    expect(await screen.findByText('98,34 %')).toBeInTheDocument()
     expect(document.querySelector('.stat-chart svg rect')).toHaveAttribute('height', '0')
     expectNoInvalidNumbers()
   })
@@ -396,7 +401,7 @@ describe('StatsDashboard — états loading / erreur / vide', () => {
     expect(status).toHaveTextContent('Chargement des statistiques…')
 
     resolve()
-    expect(await screen.findByText('98,34%')).toBeInTheDocument()
+    expect(await screen.findByText('98,34 %')).toBeInTheDocument()
     expect(document.querySelector('#stats')).not.toHaveAttribute('aria-busy', 'true')
   })
 
@@ -421,7 +426,7 @@ describe('StatsDashboard — états loading / erreur / vide', () => {
     expect(document.querySelectorAll('.stat-card').length).toBe(0)
 
     fireEvent.click(screen.getByRole('button', { name: 'Réessayer' }))
-    expect(await screen.findByText('98,34%')).toBeInTheDocument()
+    expect(await screen.findByText('98,34 %')).toBeInTheDocument()
     // Comptage limité au endpoint principal : le panneau taux de succès
     // émet sa propre requête dès que la vue live s'affiche.
     const statsEndpointCalls = fetchMock.mock.calls.filter(([url]) =>
@@ -458,7 +463,7 @@ describe('StatsDashboard — états loading / erreur / vide', () => {
     await user.tab({ shift: true })
     expect(document.activeElement).toBe(retry)
     await user.keyboard('{Enter}')
-    expect(await screen.findByText('98,34%')).toBeInTheDocument()
+    expect(await screen.findByText('98,34 %')).toBeInTheDocument()
     // Comptage limité au endpoint principal : le panneau taux de succès
     // émet sa propre requête dès que la vue live s'affiche.
     const statsEndpointCalls = fetchMock.mock.calls.filter(([url]) =>
@@ -506,7 +511,7 @@ describe('StatsDashboard — états loading / erreur / vide', () => {
     vi.stubGlobal('fetch', mockFetch())
 
     renderDashboard()
-    expect(await screen.findByText('98,34%')).toBeInTheDocument()
+    expect(await screen.findByText('98,34 %')).toBeInTheDocument()
     expect(screen.getByText('Aucun lancement par année disponible')).toBeInTheDocument()
     expect(screen.getByText("Aucun site d'atterrissage disponible")).toBeInTheDocument()
     expect(document.querySelectorAll('.stat-chart svg').length).toBe(0)
@@ -518,8 +523,10 @@ describe('StatsDashboard — états loading / erreur / vide', () => {
 
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <StatsDashboard />
-        <BoostersSection />
+        <LocaleProvider initialLocale="fr">
+          <StatsDashboard />
+          <BoostersSection />
+        </LocaleProvider>
       </QueryClientProvider>,
     )
 
@@ -528,7 +535,7 @@ describe('StatsDashboard — états loading / erreur / vide', () => {
     expect(document.querySelectorAll('[aria-busy="true"]').length).toBeGreaterThanOrEqual(2)
 
     resolve()
-    expect(await screen.findByText('98,34%')).toBeInTheDocument()
+    expect(await screen.findByText('98,34 %')).toBeInTheDocument()
   })
 })
 

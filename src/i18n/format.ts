@@ -153,7 +153,6 @@ export function formatShortDateFor(locale: Locale, value: string): string {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
-    timeZone: 'UTC',
   }).format(date)
 }
 

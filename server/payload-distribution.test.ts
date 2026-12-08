@@ -358,8 +358,11 @@ describe('PayloadDistributionService', () => {
 
     const retryAt = service.getRetryAt()
     expect(retryAt).not.toBeNull()
-    expect(retryAt! - before).toBeGreaterThanOrEqual(119_000)
-    expect(retryAt! - before).toBeLessThanOrEqual(121_000)
+    // Borne basse = retryAt lu dans le corps du 429 (« available in 120 s »),
+    // mais le 1er échec consécutif impose déjà le backoff de base (1 h) —
+    // jamais de retentative au 1er créneau (parité success-rate, #36).
+    expect(retryAt!).toBeGreaterThanOrEqual(before + 120_000)
+    expect(retryAt!).toBeLessThanOrEqual(before + 3_600_000 + 5_000)
 
     const callsAfterFirst = fetchImpl.mock.calls.length
     const second = await service.getPayloadDistribution()
@@ -367,6 +370,52 @@ describe('PayloadDistributionService', () => {
     expect(second.value).toEqual(PAYLOAD_DISTRIBUTION_BOOTSTRAP)
     expect(second.value.fetchedCount).toBe(52)
     expect(fetchImpl.mock.calls.length).toBe(callsAfterFirst)
+  })
+
+  it('échecs fetchPayloads consécutifs : backoff croissant 1 h → 2 h, reset au succès', async () => {
+    const options = {
+      payloadPages: [[ll2Payload(1)]],
+      payloadsStatus: 429 as number,
+    }
+    const fetchImpl = ll2Fetch(options)
+    const cache = memoryCache()
+    const service = new PayloadDistributionService(fetchImpl, cache)
+    let nowMs = Date.parse('2026-12-08T00:00:00.000Z')
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => nowMs)
+    try {
+      // 1er échec (« available in 120 s ») : le backoff de base (1 h)
+      // domine la borne basse retryAt.
+      const first = await service.getPayloadDistribution()
+      expect(first.value).toEqual(PAYLOAD_DISTRIBUTION_BOOTSTRAP)
+      expect(first.stale).toBe(true)
+      expect(service.getRetryAt()).toBe(nowMs + 3_600_000)
+      expect(cache.entries.has(PAYLOAD_DISTRIBUTION_CACHE_KEY)).toBe(false)
+
+      // 2e échec consécutif, juste après la fenêtre : cooldown plus long (2 h).
+      nowMs += 3_600_000
+      const second = await service.getPayloadDistribution()
+      expect(second.stale).toBe(true)
+      expect(service.getRetryAt()).toBe(nowMs + 7_200_000)
+
+      // Après la fenêtre, le throttle se lève : succès, cache écrit.
+      options.payloadsStatus = 200
+      nowMs += 7_200_000
+      const third = await service.getPayloadDistribution()
+      expect(third.stale).toBe(false)
+      expect(third.value.fetchedCount).toBe(1)
+      expect(cache.entries.has(PAYLOAD_DISTRIBUTION_CACHE_KEY)).toBe(true)
+      expect(service.getRetryAt()).toBeNull()
+
+      // Reset prouvé : TTL expiré + nouvel échec, le cooldown repart de
+      // la base (1 h), pas de 4 h.
+      nowMs += 6 * 3_600_000 + 1_000
+      options.payloadsStatus = 429
+      const fourth = await service.getPayloadDistribution()
+      expect(fourth.stale).toBe(true)
+      expect(service.getRetryAt()).toBe(nowMs + 3_600_000)
+    } finally {
+      nowSpy.mockRestore()
+    }
   })
 
   it('cache frais : aucun appel amont', async () => {

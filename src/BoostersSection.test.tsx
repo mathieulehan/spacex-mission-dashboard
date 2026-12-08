@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BoostersSection } from './BoostersSection'
+import { LocaleProvider } from './i18n/LocaleProvider'
 import rawStats from './test/fixtures/stats-api.json'
 import type { Booster } from './types'
 
@@ -43,7 +44,9 @@ function renderSection() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
-      <BoostersSection />
+      <LocaleProvider initialLocale="fr">
+        <BoostersSection />
+      </LocaleProvider>
     </QueryClientProvider>,
   )
 }
@@ -146,7 +149,7 @@ describe('BoostersSection — pagination et mobile', () => {
 
     const labels = Array.from(rows()[0].querySelectorAll('td'))
       .map((cell) => cell.getAttribute('data-label'))
-    expect(labels).toEqual(['Booster', 'Vols', 'Atterrissages', 'Statut', 'Dernier vol'])
+    expect(labels).toEqual(['Boosters', 'Vol', 'Atterrissages', 'Statut', 'Dernier vol'])
     expect(screen.getByRole('button', { name: 'Page suivante' })).toHaveAttribute('type', 'button')
   })
 

@@ -1,4 +1,5 @@
 import { useState, useMemo, type KeyboardEvent } from 'react';
+import { useLocale } from './i18n/localeContext';
 import { useStatsQuery } from './useStatsQuery';
 import { SectionHeading } from './components';
 import { Badge } from './components';
@@ -48,16 +49,17 @@ function onSortKeyDown(toggle: () => void) {
 // ── Global landing rate hero ───────────────────────────────────────────────────
 
 function GlobalLandingRate({ rate, total, landed }: { rate: number; total: number; landed: number }) {
+  const { t, formatPercent } = useLocale();
   return (
     <div className="boosters-global-rate">
       <div className="boosters-global-rate__number">
-        <span className="boosters-global-rate__value">{rate.toFixed(1)}%</span>
-        <span className="boosters-global-rate__label">Taux d'atterrissage global</span>
+        <span className="boosters-global-rate__value">{formatPercent(rate, 1)}</span>
+        <span className="boosters-global-rate__label">{t('boosters.globalRateLabel')}</span>
       </div>
       <div className="boosters-global-rate__details">
-        <span>{landed.toLocaleString('fr-FR')} atterrisages</span>
+        <span>{t('boosters.landings', { count: landed })}</span>
         <span>/</span>
-        <span>{total.toLocaleString('fr-FR')} essais</span>
+        <span>{t('boosters.attemptsShort', { count: total })}</span>
       </div>
     </div>
   );
@@ -66,6 +68,7 @@ function GlobalLandingRate({ rate, total, landed }: { rate: number; total: numbe
 // ── Boosters table ─────────────────────────────────────────────────────────────
 
 function BoostersTable({ boosters }: { boosters: Booster[] }) {
+  const { t, formatShortDate } = useLocale();
   const [sortKey, setSortKey] = useState<SortKey>('flights');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
   const [page, setPage] = useState(1);
@@ -118,35 +121,35 @@ function BoostersTable({ boosters }: { boosters: Booster[] }) {
       <table className="boosters-table">
         <thead>
           <tr>
-            {sortableHeader('serialNumber', 'Boosters')}
-            {sortableHeader('flights', 'Vol')}
-            {sortableHeader('landed', 'Atterrissages')}
-            <th scope="col">Statut</th>
-            <th scope="col">Dernier vol</th>
+            {sortableHeader('serialNumber', t('boosters.colBooster'))}
+            {sortableHeader('flights', t('boosters.colFlights'))}
+            {sortableHeader('landed', t('boosters.colLandings'))}
+            <th scope="col">{t('boosters.colStatus')}</th>
+            <th scope="col">{t('boosters.colLastFlight')}</th>
           </tr>
         </thead>
         <tbody>
           {pageBoosters.map((b) => (
             <tr key={b.serialNumber}>
-              <td className="td-serial" data-label="Booster">
+              <td className="td-serial" data-label={t('boosters.colBooster')}>
                 <span className="booster-identity">
                   <span className="booster-serial">{b.serialNumber}</span>
                   <span className="booster-type">{b.type}</span>
                 </span>
               </td>
-              <td data-label="Vols">{b.flights}</td>
-              <td data-label="Atterrissages">
+              <td data-label={t('boosters.colFlights')}>{b.flights}</td>
+              <td data-label={t('boosters.colLandings')}>
                 <span className="landing-stats">
                   {b.landed}<span className="landing-divider">/</span>{b.attempted}
                 </span>
               </td>
-              <td data-label="Statut">
+              <td data-label={t('boosters.colStatus')}>
                 <Badge tone={b.status === 'active' ? 'go' : 'warning'}>
-                  {b.status === 'active' ? 'Actif' : b.status === 'retired' ? 'Retiré' : 'Perdu'}
+                  {b.status === 'active' ? t('boosters.statusActive') : b.status === 'retired' ? t('boosters.statusRetired') : t('boosters.statusLost')}
                 </Badge>
               </td>
-              <td className="td-last-flight" data-label="Dernier vol">
-                {b.lastFlight ? new Date(b.lastFlight).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'}
+              <td className="td-last-flight" data-label={t('boosters.colLastFlight')}>
+                {b.lastFlight ? formatShortDate(b.lastFlight) : '—'}
               </td>
             </tr>
           ))}
@@ -156,23 +159,23 @@ function BoostersTable({ boosters }: { boosters: Booster[] }) {
         <button
           type="button"
           className="boosters-page-button"
-          aria-label="Page précédente"
+          aria-label={t('boosters.prevPageAria')}
           onClick={() => setPage((p) => Math.max(1, p - 1))}
           disabled={currentPage === 1}
         >
-          ← Précédent
+          {t('boosters.prev')}
         </button>
         <span className="boosters-page-indicator" aria-live="polite">
-          Page {currentPage} / {totalPages}
+          {t('boosters.page', { current: currentPage, total: totalPages })}
         </span>
         <button
           type="button"
           className="boosters-page-button"
-          aria-label="Page suivante"
+          aria-label={t('boosters.nextPageAria')}
           onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
           disabled={currentPage === totalPages}
         >
-          Suivant →
+          {t('boosters.next')}
         </button>
       </div>
     </div>
@@ -182,6 +185,7 @@ function BoostersTable({ boosters }: { boosters: Booster[] }) {
 // ── Boosters Section ───────────────────────────────────────────────────────────
 
 export function BoostersSection() {
+  const { t } = useLocale();
   const { data, isLoading, error, refetch } = useStatsQuery();
 
   const stats = data;
@@ -190,8 +194,8 @@ export function BoostersSection() {
   // Tant que le snapshot partagé n'est pas disponible, aucune section ne doit
   // afficher « aucune donnée » : ce serait un faux négatif pendant le chargement.
   if (isLoading || (!stats && !error)) return <Loading />;
-  if (error && !stats) return <ErrorState message="Impossible de charger les données des boosters." retry={refetch} />;
-  if (!boosters.length) return <div className="empty">Le détail par booster n’est pas fourni par la source actuelle ; les agrégats sont dans la section Performance SpaceX.</div>;
+  if (error && !stats) return <ErrorState message={t('boosters.errorMessage')} retry={refetch} />;
+  if (!boosters.length) return <div className="empty">{t('boosters.emptyDetail')}</div>;
 
   const globalRate = stats?.boosters?.landingRate ?? 0;
   // `total` est normalisé depuis `totalAttempts` ; lire la source explicite évite
@@ -205,9 +209,13 @@ export function BoostersSection() {
     <section className="section" id="boosters">
       <SectionHeading
         index="05"
-        eyebrow="Fusées réutilisables"
-        title="Boosters"
-        description={`${boosters.length} boosters trackés · ${activeCount} actifs · ${totalAttempts} essais d'atterrissage`}
+        eyebrow={t('boosters.eyebrow')}
+        title={t('boosters.title')}
+        description={[
+          t('boosters.tracked', { count: boosters.length }),
+          t('boosters.active', { count: activeCount }),
+          t('boosters.attempts', { count: totalAttempts }),
+        ].join(' · ')}
       />
 
       {/* Global landing rate */}
@@ -215,9 +223,9 @@ export function BoostersSection() {
         <GlobalLandingRate rate={globalRate} total={totalAttempts} landed={boosters.reduce((s: number, b: { landed: number }) => s + b.landed, 0)} />
         {recordFlights > 0 && (
           <div className="boosters-record">
-            <span className="boosters-record__label">Record de vol</span>
-            <span className="boosters-record__value">{recordFlights} vols</span>
-            <span className="boosters-record__sub">Booster {recordBooster}</span>
+            <span className="boosters-record__label">{t('boosters.recordLabel')}</span>
+            <span className="boosters-record__value">{t('common.flights', { count: recordFlights })}</span>
+            <span className="boosters-record__sub">{t('boosters.boosterSerial', { serial: recordBooster })}</span>
           </div>
         )}
       </div>

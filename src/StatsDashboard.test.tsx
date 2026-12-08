@@ -570,3 +570,35 @@ describe('StatsDashboard — timeout du chargement', () => {
     resolve()
   })
 })
+
+describe('StatsDashboard en EN (locale épinglée, D8)', () => {
+  beforeEach(() => {
+    payload = rawStats
+    vi.stubGlobal('fetch', mockFetch())
+  })
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  it('affiche la Performance en anglais avec formats EN', async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <LocaleProvider initialLocale="en">
+          <StatsDashboard />
+        </LocaleProvider>
+      </QueryClientProvider>,
+    )
+
+    expect(await screen.findByText('98.34%')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'SpaceX Performance' })).toBeInTheDocument()
+    expect(screen.getByText('Total launches')).toBeInTheDocument()
+    expect(screen.getByText('Success rate')).toBeInTheDocument()
+    expect(statsText()).toContain('709 of 721 missions')
+    expect(statsText()).toContain('Fallback snapshot from Sep 20, 2026.')
+    expect(document.documentElement.lang).toBe('en')
+  })
+})

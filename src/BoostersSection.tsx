@@ -1,5 +1,5 @@
 import { useState, useMemo, type KeyboardEvent } from 'react';
-import { useLocale } from './i18n/LocaleProvider';
+import { useLocale } from './i18n/localeContext';
 import { useStatsQuery } from './useStatsQuery';
 import { SectionHeading } from './components';
 import { Badge } from './components';

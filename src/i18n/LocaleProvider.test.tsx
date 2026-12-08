@@ -10,7 +10,8 @@ import {
   formatSnapshotDateFor,
   formatTimeUntilFor,
 } from './format'
-import { LanguageToggle, LocaleProvider, useLocale } from './LocaleProvider'
+import { LanguageToggle, LocaleProvider } from './LocaleProvider'
+import { useLocale } from './localeContext'
 
 function fakeStorage(initial: Record<string, string> = {}) {
   const map = new Map(Object.entries(initial))

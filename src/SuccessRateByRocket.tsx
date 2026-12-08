@@ -1,4 +1,4 @@
-import { useLocale } from './i18n/LocaleProvider';
+import { useLocale } from './i18n/localeContext';
 import { formatSnapshotDate } from './statsContract';
 import { useSuccessRateByRocketQuery } from './useSuccessRateQuery';
 import type { RocketSuccessRate } from './types';

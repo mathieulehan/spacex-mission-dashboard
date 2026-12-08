@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { useLocale } from './i18n/LocaleProvider'
+import { useLocale } from './i18n/localeContext'
 import { countdown } from './utils'
 
 export function Badge({

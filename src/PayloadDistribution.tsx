@@ -1,4 +1,4 @@
-import { useLocale } from './i18n/LocaleProvider';
+import { useLocale } from './i18n/localeContext';
 import type { TKey } from './i18n/fr';
 import { formatSnapshotDate } from './statsContract';
 import { usePayloadDistributionQuery } from './usePayloadDistributionQuery';

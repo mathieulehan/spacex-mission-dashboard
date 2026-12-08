@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { FALLBACK_STATS } from './api';
-import { useLocale } from './i18n/LocaleProvider';
+import { useLocale } from './i18n/localeContext';
 import type { TKey } from './i18n/fr';
 import { formatSnapshotDate, statsSourceKind } from './statsContract';
 import { useStatsQuery } from './useStatsQuery';

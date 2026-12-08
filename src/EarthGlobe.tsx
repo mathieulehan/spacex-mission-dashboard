@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { positionToCartesian } from './earth-geometry'
 import { WORLD_POLYGONS } from './earth-geography'
 import { useReducedMotion } from './useReducedMotion'
-import { useLocale } from './i18n/LocaleProvider'
+import { useLocale } from './i18n/localeContext'
 import type { StarlinkSummary } from './types'
 
 function createEarthTexture() {

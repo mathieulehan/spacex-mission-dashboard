@@ -7,7 +7,8 @@ import { BoostersSection } from './BoostersSection'
 import { missionApi } from './api'
 import { isFreshEmptyEvents, useEventsQuery } from './eventsQuery'
 import { launchCalendarHref } from './calendar'
-import { LanguageToggle, useLocale } from './i18n/LocaleProvider'
+import { LanguageToggle } from './i18n/LocaleProvider'
+import { useLocale } from './i18n/localeContext'
 import type { TKey } from './i18n/fr'
 import type { Events, Launch, LaunchDetail, SpaceEvent, StarlinkSummary } from './types'
 import './styles.css'
@@ -292,8 +293,8 @@ function MissionDetailContent({ detail }: { detail: LaunchDetail }) {
           <p>{detail.rocketDetails.description ?? t('detail.vehicleNotPublished')}</p>
           <dl className="vehicle-specs">
             <div><dt>{t('detail.reusable')}</dt><dd>{detail.rocketDetails.reusable === null ? t('common.unknown') : detail.rocketDetails.reusable ? t('common.yes') : t('common.no')}</dd></div>
-            <div><dt>{t('detail.height')}</dt><dd>{detail.rocketDetails.lengthMeters ? `${formatNumber(detail.rocketDetails.lengthMeters)} m` : 'N/A'}</dd></div>
-            <div><dt>{t('detail.leoCapacity')}</dt><dd>{detail.rocketDetails.leoCapacityKg ? `${formatNumber(detail.rocketDetails.leoCapacityKg)} kg` : 'N/A'}</dd></div>
+            <div><dt>{t('detail.height')}</dt><dd>{detail.rocketDetails.lengthMeters ? `${formatNumber(detail.rocketDetails.lengthMeters)} m` : t('common.na')}</dd></div>
+            <div><dt>{t('detail.leoCapacity')}</dt><dd>{detail.rocketDetails.leoCapacityKg ? `${formatNumber(detail.rocketDetails.leoCapacityKg)} kg` : t('common.na')}</dd></div>
             <div><dt>{t('detail.launchCost')}</dt><dd>{formatMoney(detail.rocketDetails.launchCostUsd)}</dd></div>
           </dl>
         </section>

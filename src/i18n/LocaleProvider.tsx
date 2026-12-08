@@ -1,68 +1,9 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from 'react'
-import type { TKey } from './fr'
-import {
-  LOCALE_STORAGE_KEY,
-  detectLocale,
-  formatDateFor,
-  formatMoneyFor,
-  formatNumberFor,
-  formatPercentFor,
-  formatRelativeFor,
-  formatShortDateFor,
-  formatTimeUntilFor,
-  isLocale,
-  translate,
-  type Locale,
-} from './format'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { LOCALE_STORAGE_KEY, detectLocale, isLocale, translate, type Locale } from './format'
+import { LocaleContext, buildValue, useLocale } from './localeContext'
 
 export type { Locale } from './format'
 export { LOCALE_STORAGE_KEY } from './format'
-
-export interface LocaleContextValue {
-  locale: Locale
-  setLocale: (locale: Locale) => void
-  t: (key: TKey, params?: Record<string, string | number>) => string
-  formatNumber: (value: number, digits?: number) => string
-  formatPercent: (value: number, digits?: number) => string
-  formatDate: (value: string, precision?: string) => string
-  formatShortDate: (value: string) => string
-  formatRelative: (value: string) => string
-  formatTimeUntil: (value: string, now?: number) => string
-  formatMoney: (value: number | null) => string
-}
-
-function buildValue(locale: Locale, setLocale: (next: Locale) => void): LocaleContextValue {
-  return {
-    locale,
-    setLocale,
-    t: (key, params) => translate(locale, key, params),
-    formatNumber: (value, digits) => formatNumberFor(locale, value, digits),
-    formatPercent: (value, digits) => formatPercentFor(locale, value, digits),
-    formatDate: (value, precision) => formatDateFor(locale, value, precision),
-    formatShortDate: (value) => formatShortDateFor(locale, value),
-    formatRelative: (value) => formatRelativeFor(locale, value),
-    formatTimeUntil: (value, now) => formatTimeUntilFor(locale, value, now),
-    formatMoney: (value) => formatMoneyFor(locale, value),
-  }
-}
-
-// Défaut EN hors provider (tests unitaires de composants isolés) : jamais
-// de crash, jamais de dépendance implicite à navigator dans ce contexte.
-const defaultValue = buildValue('en', () => {})
-
-const LocaleContext = createContext<LocaleContextValue>(defaultValue)
-
-export function useLocale(): LocaleContextValue {
-  return useContext(LocaleContext)
-}
 
 /**
  * Provider i18n (D1/D2/D4). Au premier rendu, la valeur posée par le script

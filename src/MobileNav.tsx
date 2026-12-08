@@ -1,5 +1,5 @@
 import { useEffect, useState, type ComponentType, type MouseEvent } from 'react'
-import { useLocale } from './i18n/LocaleProvider'
+import { useLocale } from './i18n/localeContext'
 import type { TKey } from './i18n/fr'
 
 type NavItem = {

@@ -13,7 +13,8 @@ import { UpstreamError } from './upstream.js'
 // ils ne peuvent pas produire une fenêtre de 5 ans. Ils servent de
 // croisement manuel uniquement (voir la PR), pas de source de calcul.
 //
-// Statuts : lus depuis `/config/launch_statuses/` à chaque refresh, jamais
+// Statuts : lus depuis `/config/launch_statuses/`, mis en cache mémoire
+// 24 h (config quasi-statique — voir STATUS_CATEGORIES_TTL_MS), jamais
 // codés en dur comme seule vérité. Convention (proposée dans la carte) :
 // dénominateur = statuts terminaux — succès (3), échec (4), partiel (7) ;
 // « en vol » (6) et « payload déployé » (9) sont EXCLUS du taux et comptés
@@ -25,7 +26,20 @@ export const SUCCESS_RATE_WINDOW_YEARS = 5
 // Refresh lent assumé : un taux quinquennal bouge lentement, et le quota
 // anonyme LL2 (15 appels/heure) ne doit pas être consommé par ce panneau.
 const CACHE_TTL_MS = 6 * 60 * 60 * 1_000
-const FAILURE_COOLDOWN_MS = 60 * 60 * 1_000
+// Cooldown après échec de refresh, croissant entre échecs consécutifs :
+// 1 h, 2 h, 4 h… plafonné à 6 h (= TTL). Le `retryAt` d'un 429 (premier
+// créneau libéré côté LL2) est une borne BASSE seulement : un refresh a
+// besoin de toutes ses pages dans la même fenêtre de quota, donc retenter
+// dès le premier créneau libre re-brûle le quota sans aboutir (boucle
+// observée en prod 2026-12-07, qualification t_cf6e099e). Reset au 1er succès.
+const FAILURE_COOLDOWN_BASE_MS = 60 * 60 * 1_000
+const FAILURE_COOLDOWN_MAX_MS = 6 * 60 * 60 * 1_000
+// Config des statuts LL2 quasi-statique : la relire à chaque refresh
+// coûtait 1 appel/refresh sur un quota anonyme de 15 appels/h partagé
+// par tout le dashboard. Cache mémoire 24 h par instance ; en cas
+// d'échec de lecture, rien n'est caché et les repères id/nom prennent
+// le relais pour ce refresh.
+const STATUS_CATEGORIES_TTL_MS = 24 * 60 * 60 * 1_000
 const CACHE_KEY = 'll2:success-rate-by-rocket'
 // Garde-fou de pagination : au-delà, on préfère le fallback à un total partiel.
 const MAX_PAGES = 15
@@ -340,6 +354,11 @@ async function retryAtFromResponse(response: Response): Promise<number | null> {
 
 export class SuccessRateService {
   private blockedUntil = 0
+  private consecutiveFailures = 0
+  private statusCategories: {
+    categories: Map<number, LaunchStatusCategory>
+    fetchedAtMs: number
+  } | null = null
   private inFlight: Promise<SuccessRateByRocketPayload> | null = null
 
   constructor(
@@ -371,13 +390,22 @@ export class SuccessRateService {
     this.inFlight = this.refresh()
       .then(async (value) => {
         this.blockedUntil = 0
+        this.consecutiveFailures = 0
         await this.cache.set(CACHE_KEY, value)
         return value
       })
       .catch(async (error: unknown) => {
+        this.consecutiveFailures++
+        const backoffMs = Math.min(
+          FAILURE_COOLDOWN_BASE_MS * 2 ** (this.consecutiveFailures - 1),
+          FAILURE_COOLDOWN_MAX_MS,
+        )
         const retryAt =
           error instanceof UpstreamError ? error.retryAt : null
-        this.blockedUntil = retryAt ?? Date.now() + FAILURE_COOLDOWN_MS
+        // Borne basse = retryAt parsé (1er créneau libre) ; le backoff
+        // croissant laisse le quota se reconstituer avant de retenter
+        // un refresh complet. Aucun cache écrit sur échec (inchangé).
+        this.blockedUntil = Math.max(Date.now() + backoffMs, retryAt ?? 0)
         console.warn(
           JSON.stringify({
             timestamp: new Date().toISOString(),
@@ -409,7 +437,8 @@ export class SuccessRateService {
     const window = successRateWindow(SUCCESS_RATE_WINDOW_YEARS, now)
     // Statuts distants en best-effort : leur échec ne doit pas priver le
     // panneau de données (repères par nom/id en repli dans le calcul).
-    const categoriesById = await this.fetchStatusCategories().catch(() => null)
+    // Cache longue durée : hors première lecture, aucun appel réseau.
+    const categoriesById = await this.getStatusCategories().catch(() => null)
     const launches = await this.fetchWindowLaunches(window)
     const rockets = computeSuccessRateByRocket(launches, window, categoriesById)
     return {
@@ -419,6 +448,25 @@ export class SuccessRateService {
       source: 'll2',
       rockets,
     }
+  }
+
+  /**
+   * Catégories de statuts distants, en cache mémoire 24 h. Un échec de
+   * lecture lève (l'appelant retombe sur les repères) sans rien cacher :
+   * le prochain refresh retentera la lecture distante.
+   */
+  private async getStatusCategories(): Promise<Map<number, LaunchStatusCategory> | null> {
+    if (
+      this.statusCategories &&
+      Date.now() - this.statusCategories.fetchedAtMs < STATUS_CATEGORIES_TTL_MS
+    ) {
+      return this.statusCategories.categories
+    }
+    const categories = await this.fetchStatusCategories()
+    if (categories) {
+      this.statusCategories = { categories, fetchedAtMs: Date.now() }
+    }
+    return categories
   }
 
   private async fetchStatusCategories(): Promise<Map<number, LaunchStatusCategory> | null> {

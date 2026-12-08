@@ -229,6 +229,7 @@ export const fr = {
   'stats.sourceApi': 'Données mises à jour depuis l’API The Space Devs le {date}.',
   'stats.sourceSpacexnow': 'Données spacexnow du {date}.',
   'stats.sourceGeneric': 'Données mises à jour le {date}.',
+  'stats.unknownDate': 'date inconnue',
   'stats.liveUnavailable': 'Données en direct indisponibles.',
   'stats.totalLaunches': 'Lancements totaux',
   'stats.totalSublabel': 'Depuis 2006 — tous véhicules',

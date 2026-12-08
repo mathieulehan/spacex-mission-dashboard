@@ -218,6 +218,7 @@ export const en: Record<keyof Dictionary, string> = {
   'stats.sourceApi': 'Data updated from The Space Devs API on {date}.',
   'stats.sourceSpacexnow': 'Data from spacexnow dated {date}.',
   'stats.sourceGeneric': 'Data updated on {date}.',
+  'stats.unknownDate': 'unknown date',
   'stats.liveUnavailable': 'Live data unavailable.',
   'stats.totalLaunches': 'Total launches',
   'stats.totalSublabel': 'Since 2006 — all vehicles',

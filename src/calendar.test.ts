@@ -15,4 +15,15 @@ describe('launchCalendar', () => {
     expect(calendar).toContain('LOCATION:Kennedy Space Center\\, FL\\, USA')
     expect(calendar).toContain('STATUS:TENTATIVE')
   })
+
+  it('localise la description du .ics en FR', () => {
+    const calendar = launchCalendar(
+      launchesFixture.results[0],
+      new Date('2026-08-28T20:00:00Z'),
+      'fr',
+    )
+
+    expect(calendar).toContain('Statut :')
+    expect(calendar).not.toContain('Status:')
+  })
 })

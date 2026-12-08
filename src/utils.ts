@@ -1,24 +1,20 @@
-export function formatDate(value: string, precision = 'Minute') {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return 'Date unavailable'
-  const normalized = precision.toLowerCase()
-  if (normalized === 'year') return String(date.getUTCFullYear())
-  if (normalized === 'quarter') {
-    return `Q${Math.floor(date.getUTCMonth() / 3) + 1} ${date.getUTCFullYear()}`
-  }
-  if (normalized === 'month') {
-    return new Intl.DateTimeFormat('en-US', {
-      month: 'long',
-      year: 'numeric',
-      timeZone: 'UTC',
-    }).format(date)
-  }
-  return new Intl.DateTimeFormat('en-US', {
-    dateStyle: 'medium',
-    ...(normalized !== 'day' && { timeStyle: 'short' }),
-    timeZone: 'UTC',
-  }).format(date)
+import {
+  formatDateFor,
+  formatNumberFor,
+  formatRelativeFor,
+  formatTimeUntilFor,
+  type Locale,
+} from './i18n/format'
+
+/**
+ * Helpers de formatage (D6) : aucune locale figée. La locale par défaut
+ * (`en`) ne sert qu’aux appels purs/tests ; les composants passent la
+ * locale du contexte i18n.
+ */
+export function formatDate(value: string, precision = 'Minute', locale: Locale = 'en') {
+  return formatDateFor(locale, value, precision)
 }
+
 export function countdown(value: string, now = Date.now()) {
   const difference = Date.parse(value) - now
   if (!Number.isFinite(difference) || difference <= 0) return null
@@ -31,54 +27,22 @@ export function countdown(value: string, now = Date.now()) {
   }
 }
 
-export function formatNumber(value: number, digits = 0) {
-  if (!Number.isFinite(value)) return 'N/A'
-  return new Intl.NumberFormat('en-US', {
-    maximumFractionDigits: digits,
-    minimumFractionDigits: digits,
-  }).format(value)
+export function formatNumber(value: number, digits = 0, locale: Locale = 'en') {
+  return formatNumberFor(locale, value, digits)
 }
-
-const statNumberFormatters = new Map<number, Intl.NumberFormat>()
 
 /**
- * Formate en fr-FR (virgule décimale, séparateur de milliers) pour les
- * panneaux statistiques. Dernière ligne de défense : jamais de NaN /
- * Infinity — une valeur non finie rend « — ».
+ * Nombre pour les panneaux statistiques dans la locale active ; jamais de
+ * NaN / Infinity — une valeur non finie rend « — ».
  */
-export function formatStatNumber(value: number, decimals: number): string {
-  if (!Number.isFinite(value)) return '—'
-  let formatter = statNumberFormatters.get(decimals)
-  if (!formatter) {
-    formatter = new Intl.NumberFormat('fr-FR', {
-      minimumFractionDigits: decimals,
-      maximumFractionDigits: decimals,
-    })
-    statNumberFormatters.set(decimals, formatter)
-  }
-  return formatter.format(value)
+export function formatStatNumber(value: number, decimals: number, locale: Locale = 'en'): string {
+  return formatNumberFor(locale, value, decimals)
 }
 
-export function relativeTime(value: string) {
-  const difference = Date.now() - Date.parse(value)
-  if (!Number.isFinite(difference)) return 'unknown'
-  const minutes = Math.round(difference / 60_000)
-  if (minutes < 60) return `${minutes}m ago`
-  const hours = Math.round(minutes / 60)
-  if (hours < 48) return `${hours}h ago`
-  return `${Math.round(hours / 24)}d ago`
+export function relativeTime(value: string, locale: Locale = 'en') {
+  return formatRelativeFor(locale, value)
 }
 
-export function timeUntil(value: string, now = Date.now()) {
-  const difference = Date.parse(value) - now
-  if (!Number.isFinite(difference) || difference <= 0) return 'now'
-  const minutes = Math.ceil(difference / 60_000)
-  if (minutes < 60) return `in ${minutes}m`
-  const hours = Math.floor(minutes / 60)
-  const remainingMinutes = minutes % 60
-  if (hours < 48) {
-    return `in ${hours}h${remainingMinutes ? ` ${remainingMinutes}m` : ''}`
-  }
-  const days = Math.floor(hours / 24)
-  return `in ${days}d ${hours % 24}h`
+export function timeUntil(value: string, now = Date.now(), locale: Locale = 'en') {
+  return formatTimeUntilFor(locale, value, now)
 }

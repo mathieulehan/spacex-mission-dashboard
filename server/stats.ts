@@ -185,6 +185,19 @@ function buildBoosters(boosterSection: StatsSection, turnarounds?: StatsSection)
   }
 }
 
+// L'upstream décompose la ligne agrégat « Catch » (Mechazilla) en
+// sous-lignes au pluriel — « Booster Catches », « Ship Catches »
+// (3 + 1 = 4, 5 + 1 = 6). Ce sont des parties du total Catch, jamais des
+// sites Falcon : les exposer dans `landingSites` les compterait dans les
+// totaux boosters et casserait l'égalité stricte landed (690 != 686 le
+// 07/12, snapshot servi en stale indéfiniment). On les exclut donc du
+// payload — forme inchangée : 8 sites, `Catch` conservé et toujours
+// `excludedFromBoosterTotals: ['Catch']`. Le motif pluriel (plutôt que
+// deux noms en dur) couvre toute future ligne qualifiée « … Catches » ;
+// toute autre forme nouvelle reste détectée par l'invariant strict,
+// volontairement non affaibli.
+const STARSHIP_CATCH_SUBROW = /\bCatches$/i
+
 function buildLandingSites(section: StatsSection): LandingSitesStats {
   const sites = section.rows
     .map((row) => {
@@ -197,6 +210,7 @@ function buildLandingSites(section: StatsSection): LandingSitesStats {
       }
     })
     .filter((site) => site.attempts > 0)
+    .filter((site) => !STARSHIP_CATCH_SUBROW.test(site.site))
   if (sites.length === 0) {
     throw new UpstreamError(
       'spacexnow.com: aucun site d’atterrissage lisible dans "Landing Sites"',

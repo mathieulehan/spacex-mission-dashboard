@@ -221,6 +221,50 @@ describe('scrapeSpacexnowStats with the real HTML fixture', () => {
     expect(stats.starlink.inOrbit).toBe(11190)
   })
 
+  it('exclut les sous-lignes Starship catches de « Landing Sites » (régression watchdog t_48219edb)', async () => {
+    // L'upstream expose la décomposition des catches Mechazilla en plus de
+    // la ligne agrégat `Catch` : Booster Catches 3/5 + Ship Catches 1/1 =
+    // Catch 4/6. Les compter comme des sites Falcon cassait l'égalité
+    // stricte landed (686 + 3 + 1 = 690 != 686 sur les données du 07/12)
+    // et servait indéfiniment le snapshot du 26/11 en `stale:true`.
+    const catchRowEnd =
+      FIXTURE.indexOf('</tr>', FIXTURE.indexOf('<td>Mechazilla catch arms for Starship</td>')) +
+      '</tr>'.length
+    expect(catchRowEnd).toBeGreaterThan('</tr>'.length)
+    const subRows =
+      '\n<tr><td>Booster Catches</td><td>3/5 (60%)</td>' +
+      '<td>Mechazilla catch arms for Starship boosters</td></tr>' +
+      '\n<tr><td>Ship Catches</td><td>1/1 (100%)</td>' +
+      '<td>Mechazilla catch arms for Starship ships</td></tr>'
+    const withCatchSubRows = FIXTURE.slice(0, catchRowEnd) + subRows + FIXTURE.slice(catchRowEnd)
+    expect(withCatchSubRows).toContain('<td>Booster Catches</td>')
+    expect(withCatchSubRows).toContain('<td>Ship Catches</td>')
+
+    const stats = await scrapeSpacexnowStats(fixtureFetch(withCatchSubRows), () => NOW)
+
+    expect(() => assertStatsInvariants(stats)).not.toThrow()
+    // Forme du payload inchangée : 8 sites, agrégat `Catch` conservé.
+    expect(stats.landingSites.map((site) => site.site)).toEqual([
+      'LZ-1',
+      'LZ-2',
+      'LZ-4',
+      'LZ-40',
+      'ASOG',
+      'JRTI',
+      'OCISLY',
+      'Catch',
+    ])
+    expect(stats.landingSitesScope).toEqual({
+      excludedFromBoosterTotals: ['Catch'],
+      unattributedAttempts: 10,
+    })
+    const landedHorsCatch = stats.landingSites
+      .filter((site) => site.site !== 'Catch')
+      .reduce((sum, site) => sum + site.landed, 0)
+    expect(landedHorsCatch).toBe(stats.boosters.totalLanded)
+    expect(landedHorsCatch).toBe(681)
+  })
+
   it('fails loudly when the upstream shape is unusable', async () => {
     await expect(
       scrapeSpacexnowStats(fixtureFetch('<html><body>maintenance</body></html>'), () => NOW),

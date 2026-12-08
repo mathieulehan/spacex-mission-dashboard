@@ -1,8 +1,10 @@
 import { useEffect, useState, type ComponentType, type MouseEvent } from 'react'
+import { useLocale } from './i18n/LocaleProvider'
+import type { TKey } from './i18n/fr'
 
 type NavItem = {
   id: string
-  label: string
+  labelKey: TKey
   Icon: ComponentType
 }
 
@@ -84,10 +86,10 @@ function DataStatusIcon() {
 }
 
 const NAV_ITEMS: readonly NavItem[] = [
-  { id: 'manifest', label: 'Manifest', Icon: ManifestIcon },
-  { id: 'events', label: 'Événements', Icon: EventsIcon },
-  { id: 'starlink', label: 'Starlink', Icon: StarlinkIcon },
-  { id: 'data-status', label: 'État des données', Icon: DataStatusIcon },
+  { id: 'manifest', labelKey: 'nav.manifest', Icon: ManifestIcon },
+  { id: 'events', labelKey: 'nav.events', Icon: EventsIcon },
+  { id: 'starlink', labelKey: 'nav.starlink', Icon: StarlinkIcon },
+  { id: 'data-status', labelKey: 'nav.dataStatus', Icon: DataStatusIcon },
 ]
 
 function initialSection() {
@@ -116,6 +118,7 @@ function focusSection(id: string) {
 }
 
 export default function MobileNav({ eventsVisible = true }: { eventsVisible?: boolean }) {
+  const { t } = useLocale()
   const [activeId, setActiveId] = useState(initialSection)
   const visibleItems = NAV_ITEMS.filter((item) => eventsVisible || item.id !== 'events')
   const visibleIds = visibleItems.map((item) => item.id).join(',')
@@ -161,9 +164,9 @@ export default function MobileNav({ eventsVisible = true }: { eventsVisible?: bo
     : NAV_ITEMS[0].id
 
   return (
-    <nav className="mobile-nav" role="navigation" aria-label="Navigation principale">
+    <nav className="mobile-nav" role="navigation" aria-label={t('nav.mainNavigation')}>
       <ul className="mobile-nav__list">
-        {visibleItems.map(({ id, label, Icon }) => (
+        {visibleItems.map(({ id, labelKey, Icon }) => (
           <li className="mobile-nav__item" key={id}>
             <a
               className="mobile-nav__link"
@@ -172,7 +175,7 @@ export default function MobileNav({ eventsVisible = true }: { eventsVisible?: bo
               onClick={(event) => handleClick(event, id)}
             >
               <Icon />
-              <span className="mobile-nav__label">{label}</span>
+              <span className="mobile-nav__label">{t(labelKey)}</span>
             </a>
           </li>
         ))}

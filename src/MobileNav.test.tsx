@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import MobileNav from './MobileNav'
+import { LocaleProvider } from './i18n/LocaleProvider'
 
 const ITEMS = [
   { id: 'manifest', label: 'Manifest' },
@@ -40,11 +41,12 @@ class FakeIntersectionObserver {
 }
 
 function renderNav(props: { eventsVisible?: boolean } = {}) {
+  // Locale épinglée FR (D8) : les assertions ci-dessous sont en français.
   return render(
-    <>
+    <LocaleProvider initialLocale="fr">
       {ITEMS.map((item) => <section id={item.id} key={item.id} />)}
       <MobileNav {...props} />
-    </>,
+    </LocaleProvider>,
   )
 }
 
@@ -151,10 +153,10 @@ describe('MobileNav', () => {
     expect(navLinks()[1]).toHaveAttribute('aria-current', 'page')
 
     rerender(
-      <>
+      <LocaleProvider initialLocale="fr">
         {ITEMS.map((item) => <section id={item.id} key={item.id} />)}
         <MobileNav eventsVisible={false} />
-      </>,
+      </LocaleProvider>,
     )
 
     const observer = FakeIntersectionObserver.instances.at(-1)!

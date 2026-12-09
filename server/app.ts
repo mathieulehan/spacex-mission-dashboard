@@ -34,12 +34,6 @@ import {
 } from './payload-distribution.js'
 import { SuccessRateService } from './success-rate.js'
 import { LL2_BASE_URL, ll2Headers } from './ll2-config.js'
-import {
-  TEST_LAUNCH_ID,
-  setTestLaunchWindow,
-  testLaunch,
-  testLaunchDetail,
-} from './test-launch.js'
 
 const LL2_CACHE_TTL_MS = 10 * 60 * 1_000
 /** TTL court pour une réponse vide (count===0) : un événement fraîchement créé
@@ -269,17 +263,11 @@ export function createApp(options: AppOptions = {}) {
           url.toString(),
           ll2LaunchesSchema,
         )
-        const realResults = launches.value.results.map(normalizeLaunch)
-        // Aligne le lancement fictif sur le vrai prochain lancement (une
-        // heure avant) pour qu'il reste cohérent en tête de fil.
-        setTestLaunchWindow(realResults[0]?.net)
         response.json({
           total: launches.value.count,
           stale: launches.stale,
           sampled: false,
-          // Le lancement fictif « test Line » reste visible en haut du fil
-          // d'accueil, devant les lancements réels de Launch Library 2.
-          results: [testLaunch(), ...realResults],
+          results: launches.value.results.map(normalizeLaunch),
         })
       } catch (error) {
         if (error instanceof UpstreamError && error.upstreamStatus === 429) {
@@ -295,10 +283,6 @@ export function createApp(options: AppOptions = {}) {
     '/api/launches/:id',
     route(async (request, response) => {
       const id = z.string().uuid().parse(request.params.id)
-      if (id === TEST_LAUNCH_ID) {
-        response.json({ ...testLaunchDetail(), stale: false })
-        return
-      }
       const detail = await getLl2(
         `ll2:launch:${id}`,
         // LL2 2.3.0 : `/launch/{id}/` -> `/launches/{id}/` (detailed d'office).

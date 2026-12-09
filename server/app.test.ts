@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { createApp } from './app.js'
 import { DiskCache } from './disk-cache.js'
 import { PAYLOAD_DISTRIBUTION_CACHE_KEY } from './payload-distribution.js'
+import { TEST_LAUNCH_ID } from './test-launch.js'
 
 const launch = {
   id: 'launch-1',
@@ -143,6 +144,13 @@ describe('fresh mission data API', () => {
     const response = await request(app).get('/api/launches').expect(200)
 
     expect(response.body.results[0]).toMatchObject({
+      id: TEST_LAUNCH_ID,
+      name: 'Falcon 9 Block 5 | test Line',
+      missionName: 'test Line',
+      rocket: 'Falcon 9 Block 5',
+    })
+    expect(response.body.results).toHaveLength(2)
+    expect(response.body.results[1]).toMatchObject({
       missionName: 'Starlink Group',
       rocket: 'Falcon 9 Block 5',
       probability: 60,
@@ -158,6 +166,24 @@ describe('fresh mission data API', () => {
       'll.thespacedevs.com/2.3.0/launches/upcoming/',
     )
     expect(String(fetchMock.mock.calls[0][0])).toContain('mode=normal')
+  })
+
+  it('serves the synthetic "test Line" detail without calling LL2', async () => {
+    const fetchMock = vi.fn<typeof fetch>()
+    const app = createApp({ fetchImpl: fetchMock, starlinkCachePath: null, ll2CachePath: null })
+
+    const response = await request(app)
+      .get(`/api/launches/${TEST_LAUNCH_ID}`)
+      .expect(200)
+
+    expect(response.body).toMatchObject({
+      id: TEST_LAUNCH_ID,
+      missionName: 'test Line',
+      stages: [],
+      links: [],
+      updates: [],
+    })
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('returns the bounded LL2 snapshot when the anonymous limit is active', async () => {
@@ -220,7 +246,8 @@ describe('fresh mission data API', () => {
         sampled: false,
         total: 127,
       })
-      expect(response.body.results[0].id).toBe('launch-1')
+      expect(response.body.results[0].id).toBe(TEST_LAUNCH_ID)
+      expect(response.body.results[1].id).toBe('launch-1')
       expect(limitedFetch).toHaveBeenCalledOnce()
     } finally {
       await rm(directory, { recursive: true })

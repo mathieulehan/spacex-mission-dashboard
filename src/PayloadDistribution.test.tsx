@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PayloadDistributionPanel } from './PayloadDistribution'
+import { LocaleProvider } from './i18n/LocaleProvider'
 import { normalizePayloadDistribution } from './api'
 
 const PAYLOAD = {
@@ -47,7 +48,9 @@ function renderPanel() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
-      <PayloadDistributionPanel />
+      <LocaleProvider initialLocale="fr">
+        <PayloadDistributionPanel />
+      </LocaleProvider>
     </QueryClientProvider>,
   )
 }
@@ -73,7 +76,7 @@ describe('PayloadDistributionPanel', () => {
     expect(screen.getByText(/Orbite connue pour 4 payloads sur 10/)).toBeInTheDocument()
     expect(document.body.textContent).not.toMatch(/NaN|undefined|Infinity/)
     const track = screen.getByRole('img', {
-      name: /Opérateur SpaceX : 9 payloads, soit 90,0 %/,
+      name: /Opérateur SpaceX : 9 payloads, soit 90,0\s%/,
     })
     expect(track).toBeInTheDocument()
   })

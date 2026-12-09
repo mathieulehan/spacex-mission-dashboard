@@ -1,10 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { FALLBACK_STATS } from './api';
-import { formatSnapshotDate, statsSourceLabel } from './statsContract';
+import { useLocale } from './i18n/localeContext';
+import type { TKey } from './i18n/fr';
+import { formatSnapshotDate, statsSourceKind } from './statsContract';
 import { useStatsQuery } from './useStatsQuery';
 import { PayloadDistributionPanel } from './PayloadDistribution';
 import { SuccessRateByRocketPanel } from './SuccessRateByRocket';
-import { formatStatNumber } from './utils';
 
 // Au-delà de ce délai sans réponse, on affiche le snapshot daté plutôt que
 // de laisser un loading sans fin (cold start Render + retries React Query).
@@ -18,29 +19,30 @@ const LOADING_TIMEOUT_MS = 9_000;
 // Conséquence : prefers-reduced-motion est respecté par construction
 // (aucune animation JS à désactiver ; le CSS ci-dessous couvre le décoratif).
 
-// Les taux sont affichés avec 2 décimales ; les volumes restent entiers.
-const formatRate = (rate: number) => formatStatNumber(rate, 2);
+// Les taux sont affichés avec 2 décimales via Intl percent (D6) ; les volumes
+// restent entiers. Aucun suffixe « % » manuel : le formatter le produit.
 
 function StatValue({
   value,
-  suffix = '',
+  percent = false,
   decimals = 0,
   color,
   describedBy,
 }: {
   value: number;
-  suffix?: string;
+  /** Taux déjà exprimé en % (98,38) : formaté via Intl style percent. */
+  percent?: boolean;
   /** 0 pour les volumes entiers, 2 pour les taux. */
   decimals?: number;
   color: string;
   /** Id du sous-label, pour annoncer valeur ET contexte en une seule passe. */
   describedBy?: string;
 }) {
+  const { formatNumber, formatPercent } = useLocale();
   // `aria-live` porte sur la seule valeur définitive : elle est annoncée une
   // fois aux lecteurs d'écran, et `aria-atomic` garantit l'annonce complète.
   // Le sous-label est relié par `aria-describedby` (id unique généré par
-  // useId dans StatCard) : « 98,34 % — 709 sur 721 missions » et non un
-  // chiffre orphelin. Aucun état transitoire n'entre dans cette région.
+  // useId dans StatCard). Aucun état transitoire n'entre dans cette région.
   return (
     <div
       className="stat-card__value"
@@ -49,7 +51,7 @@ function StatValue({
       aria-atomic="true"
       aria-describedby={describedBy}
     >
-      {formatStatNumber(value, decimals)}{suffix}
+      {percent ? formatPercent(value, decimals) : formatNumber(value, decimals)}
     </div>
   );
 }
@@ -119,6 +121,7 @@ function BarChart({
   // Hooks toujours avant le retour « vide » : l'id sert de cible à aria-describedby
   // et reste stable pour une même instance de graphique.
   const descId = useId();
+  const { t, formatNumber } = useLocale();
   const { ref, size } = useChartSize({ width: 400, height });
   const plot = { left: 46, right: 12, top: 14, bottom: 30 };
   const plotWidth = Math.max(1, size.width - plot.left - plot.right);
@@ -131,7 +134,7 @@ function BarChart({
   if (!data.length) {
     return (
       <div className="stat-chart" ref={ref}>
-        <ChartEmpty>Aucun lancement par année disponible</ChartEmpty>
+        <ChartEmpty>{t('stats.byYearEmpty')}</ChartEmpty>
       </div>
     );
   }
@@ -140,9 +143,15 @@ function BarChart({
   const last = data[data.length - 1];
   // Nom court : l'énumération de toutes les valeurs dans `aria-label`
   // produisait un attribut illisible. Le détail reste dans <desc>.
-  const label = `Lancements par année de ${first.year} à ${last.year}`;
-  const title = `Lancements par année — ${data.length} années, de ${first.year} à ${last.year}`;
-  const description = `Lancements par année : ${data.map(d => `${d.year} : ${formatStatNumber(safeValue(d.launches), 0)}`).join(' ; ')}.`;
+  const label = t('stats.byYearAria', { from: String(first.year), to: String(last.year) });
+  const title = t('stats.byYearLongTitle', {
+    count: data.length,
+    from: String(first.year),
+    to: String(last.year),
+  });
+  const description = t('stats.byYearDesc', {
+    items: data.map(d => t('stats.barTooltip', { count: safeValue(d.launches), year: String(d.year) })).join(' ; '),
+  });
 
   return (
     <div className="stat-chart" ref={ref}>
@@ -155,7 +164,7 @@ function BarChart({
       >
         <title>{title}</title>
         <desc id={descId}>{description}</desc>
-        {/* Grille + graduations : les valeurs sont en fr-FR, jamais en unités de viewBox. */}
+        {/* Grille + graduations : les valeurs sont localisées, jamais en unités de viewBox. */}
         {[0, 0.25, 0.5, 0.75, 1].map(frac => {
           const y = plot.top + plotHeight * (1 - frac);
           return (
@@ -176,7 +185,7 @@ function BarChart({
                 fontSize={11}
                 fontFamily="'Space Mono', monospace"
               >
-                {formatStatNumber(Math.round(top * frac), 0)}
+                {formatNumber(Math.round(top * frac), 0)}
               </text>
             </g>
           );
@@ -197,7 +206,7 @@ function BarChart({
                 rx={2}
                 className="stat-chart__bar"
               >
-                <title>{`${d.year} : ${formatStatNumber(value, 0)} lancements`}</title>
+                <title>{t('stats.barTooltip', { count: value, year: String(d.year) })}</title>
               </rect>
               {/* 16 années : un libellé sur deux reste lisible à 11 px. */}
               {(data.length <= 8 || i % 2 === 0) && (
@@ -235,6 +244,7 @@ function BarChart({
 
 function LandingSitesChart({ data }: { data: Array<{ site: string; landings: number; rate: number }> }) {
   const descId = useId();
+  const { t, formatNumber, formatPercent } = useLocale();
   const { ref, size } = useChartSize({ width: 400, height: 180 });
   const padding = { top: 10, right: 10, bottom: 10, left: 8 };
   const labelWidth = Math.min(72, Math.max(48, size.width * 0.18));
@@ -249,7 +259,7 @@ function LandingSitesChart({ data }: { data: Array<{ site: string; landings: num
   if (!data.length) {
     return (
       <div className="stat-chart stat-chart--sites" ref={ref}>
-        <ChartEmpty>Aucun site d'atterrissage disponible</ChartEmpty>
+        <ChartEmpty>{t('stats.sitesEmpty')}</ChartEmpty>
       </div>
     );
   }
@@ -260,12 +270,16 @@ function LandingSitesChart({ data }: { data: Array<{ site: string; landings: num
         className="stat-chart__svg"
         viewBox={`0 0 ${size.width} ${size.height}`}
         role="img"
-        aria-label={`Sites d'atterrissage · ${sites.length} sites`}
+        aria-label={t('stats.sitesAria', { count: sites.length })}
         aria-describedby={descId}
       >
-        <title>{`Sites d'atterrissage — ${sites.length} sites, atterrissages réussis`}</title>
+        <title>{t('stats.sitesLongTitle', { count: sites.length })}</title>
         <desc id={descId}>
-          {`Atterrissages réussis par site : ${sites.map(d => `${d.site} : ${formatStatNumber(safeValue(d.landings), 0)} (${formatRate(safeValue(d.rate))} %)`).join(' ; ')}.`}
+          {t('stats.sitesDesc', {
+            items: sites
+              .map(d => t('stats.siteItem', { site: d.site, landings: formatNumber(safeValue(d.landings), 0), rate: formatPercent(safeValue(d.rate), 2) }))
+              .join(' ; '),
+          })}
         </desc>
         {sites.map((d, i) => {
           const landings = safeValue(d.landings);
@@ -293,7 +307,7 @@ function LandingSitesChart({ data }: { data: Array<{ site: string; landings: num
                 rx={2}
                 className="stat-chart__bar"
               >
-                <title>{`${d.site} : ${formatStatNumber(landings, 0)} atterrissages (${formatRate(rate)} %)`}</title>
+                <title>{t('stats.siteTooltip', { count: landings, site: d.site, landings: formatNumber(landings, 0), rate: formatPercent(rate, 2) })}</title>
               </rect>
               <text
                 x={barLeft + barArea + 8}
@@ -302,7 +316,7 @@ function LandingSitesChart({ data }: { data: Array<{ site: string; landings: num
                 fontSize={11}
                 fontFamily="'Space Mono', monospace"
               >
-                {formatStatNumber(landings, 0)} ({formatRate(rate)}%)
+                {formatNumber(landings, 0)} ({formatPercent(rate, 2)})
               </text>
             </g>
           );
@@ -323,14 +337,14 @@ function LandingSitesChart({ data }: { data: Array<{ site: string; landings: num
 function StatCard({
   label,
   value,
-  suffix,
+  percent = false,
   decimals = 0,
   sublabel,
   color,
 }: {
   label: string;
   value: number;
-  suffix?: string;
+  percent?: boolean;
   decimals?: number;
   sublabel?: string;
   color: string;
@@ -343,7 +357,7 @@ function StatCard({
       <span className="stat-card__label" style={{ color }}>{label}</span>
       <StatValue
         value={value}
-        suffix={suffix}
+        percent={percent}
         decimals={decimals}
         color={color}
         describedBy={sublabel ? sublabelId : undefined}
@@ -355,7 +369,15 @@ function StatCard({
 
 // ── Main Stats Dashboard ───────────────────────────────────────────────────────
 
+const SOURCE_KEYS: Record<ReturnType<typeof statsSourceKind>, TKey> = {
+  fallback: 'stats.sourceFallback',
+  api: 'stats.sourceApi',
+  spacexnow: 'stats.sourceSpacexnow',
+  generic: 'stats.sourceGeneric',
+};
+
 export function StatsDashboard() {
+  const { t, locale, formatNumber, formatPercent } = useLocale();
   const stats = useStatsQuery();
   const [showFallback, setShowFallback] = useState(false);
   const [timedOut, setTimedOut] = useState(false);
@@ -391,7 +413,7 @@ export function StatsDashboard() {
   const data = stats.data ?? FALLBACK_STATS;
   // La date affichée est toujours celle du snapshot réellement rendu : en cas
   // de refetch en échec, le cache peut contenir un instantané plus récent.
-  const fallbackSourceDate = formatSnapshotDate(data.fetchedAt);
+  const fallbackSourceDate = formatSnapshotDate(data.fetchedAt, locale);
   const cadence = data.launchCadence;
   // normalizeStats() a déjà converti `landed` → `landings` : une seule forme canonique.
   const landingSites = data.landingSites;
@@ -399,28 +421,33 @@ export function StatsDashboard() {
   // `Math.max(...[])` vaut -Infinity : borne basse à 1, même sans données.
   const maxYear = Math.max(1, ...yearly.map(d => d.completed ?? d.planned ?? 0));
   // Objectif annuel : « 130 / 145 (89,66 %) » — le taux vient du contrat, pas
-  // d'un recalcul approximatif, et reste formaté en fr-FR comme les autres.
+  // d'un recalcul approximatif, et reste formaté dans la locale active.
   const goal = cadence.launchGoal2026;
   const goalLabel = goal && goal.planned > 0
-    ? `${formatStatNumber(goal.completed, 0)} / ${formatStatNumber(goal.planned, 0)} (${formatRate(goal.rate)} %)`
-    : `sur ${new Date().getFullYear()}`;
+    ? t('stats.goal', {
+        completed: formatNumber(goal.completed, 0),
+        planned: formatNumber(goal.planned, 0),
+        rate: formatPercent(goal.rate, 2),
+      })
+    : t('stats.goalYear', { year: formatNumber(new Date().getFullYear(), 0) });
 
+  const sourceLabel = t(SOURCE_KEYS[statsSourceKind(data)], { date: fallbackSourceDate });
   const description =
     view === 'loading'
-      ? 'Chargement des statistiques…'
+      ? t('stats.loading')
       : view === 'error'
-        ? 'Impossible de charger les statistiques.'
+        ? t('stats.errorTitle')
         : view === 'fallback'
-          ? `${statsSourceLabel(data)} Données en direct indisponibles.`
-          : statsSourceLabel(data);
+          ? `${sourceLabel} ${t('stats.liveUnavailable')}`
+          : sourceLabel;
 
   return (
     <section className="section" id="stats" aria-busy={view === 'loading' ? 'true' : undefined}>
       <div className="section-heading">
         <div className="section-index">04</div>
         <div>
-          <p className="eyebrow">Statistiques dynamiques</p>
-          <h2>Performance SpaceX</h2>
+          <p className="eyebrow">{t('stats.eyebrow')}</p>
+          <h2>{t('stats.title')}</h2>
           <p role="status" aria-live="polite">{description}</p>
         </div>
       </div>
@@ -446,16 +473,13 @@ export function StatsDashboard() {
         <div className="error-state" role="alert">
           <span aria-hidden="true">!</span>
           <div>
-            <strong>Impossible de charger les statistiques</strong>
-            <p>
-              Les données n’ont pas pu être récupérées. Réessayez ou consultez le dernier
-              instantané connu du {fallbackSourceDate}.
-            </p>
+            <strong>{t('stats.errorTitle')}</strong>
+            <p>{t('stats.errorBody', { date: fallbackSourceDate })}</p>
           </div>
           <div className="error-state__actions">
-            <button type="button" onClick={() => stats.refetch()}>Réessayer</button>
+            <button type="button" onClick={() => stats.refetch()}>{t('common.retry')}</button>
             <button type="button" onClick={() => setShowFallback(true)}>
-              Voir le dernier instantané connu
+              {t('stats.viewSnapshot')}
             </button>
           </div>
         </div>
@@ -463,39 +487,43 @@ export function StatsDashboard() {
         <>
           {view === 'fallback' && (
             <div className="stats-fallback-notice" role="status">
-              <strong>Instantané de secours du {fallbackSourceDate}</strong>
+              <strong>{t('stats.fallbackTitle', { date: fallbackSourceDate })}</strong>
               <span>
                 {timedOut
-                  ? 'Le chargement des données en direct a dépassé le délai imparti.'
-                  : 'Les données en direct sont momentanément indisponibles.'}
+                  ? t('stats.fallbackTimeout')
+                  : t('stats.fallbackUnavailable')}
               </span>
-              <button type="button" onClick={() => stats.refetch()}>Réessayer</button>
+              <button type="button" onClick={() => stats.refetch()}>{t('common.retry')}</button>
             </div>
           )}
           {/* ── Animated counters ── */}
           <div className="stats-counters">
             <StatCard
-              label="Lancements totaux"
+              label={t('stats.totalLaunches')}
               value={cadence.total}
-              sublabel="Depuis 2006 — tous véhicules"
+              sublabel={t('stats.totalSublabel')}
               color="var(--blue)"
             />
             <StatCard
-              label="Taux de réussite"
+              label={t('stats.successRate')}
               value={cadence.successRate}
               decimals={2}
-              suffix="%"
-              sublabel={`${cadence.successful} sur ${cadence.total} missions`}
+              percent
+              sublabel={t('stats.missionsOf', {
+                count: cadence.total,
+                successful: formatNumber(cadence.successful, 0),
+                total: formatNumber(cadence.total, 0),
+              })}
               color="var(--green)"
             />
             <StatCard
-              label="Réussites consécutives"
+              label={t('stats.consecutive')}
               value={cadence.consecutive}
-              sublabel="Record actuel"
+              sublabel={t('stats.consecutiveSublabel')}
               color="var(--amber)"
             />
             <StatCard
-              label="Lancements cette année"
+              label={t('stats.thisYear')}
               value={cadence.thisYear}
               sublabel={goalLabel}
               color="#c5a0ff"
@@ -505,16 +533,16 @@ export function StatsDashboard() {
           {/* ── Charts row ── */}
           <div className="stats-charts">
             <div className="stat-chart-panel">
-              <p className="panel-label">Lancements par année</p>
+              <p className="panel-label">{t('stats.byYearTitle')}</p>
               <BarChart
                 data={yearly.map(d => ({ year: d.year, launches: d.completed ?? d.planned ?? 0 }))}
                 color="var(--blue)"
-                yLabel="Lancements"
+                yLabel={t('stats.launchesAxis')}
                 max={maxYear}
               />
             </div>
             <div className="stat-chart-panel">
-              <p className="panel-label">Sites d'atterrissage · atterrissages réussis</p>
+              <p className="panel-label">{t('stats.sitesTitle')}</p>
               <LandingSitesChart data={landingSites} />
             </div>
           </div>
@@ -524,24 +552,23 @@ export function StatsDashboard() {
             <div className="stat-boosters__card">
               {/* `active`/`total` (construits) n'existent pas dans la source :
                   on affiche des agrégats réellement renvoyés par l'API. */}
-              <span className="stat-boosters__label">Atterrissages réussis</span>
+              <span className="stat-boosters__label">{t('stats.boostersLanded')}</span>
               <span className="stat-boosters__value" style={{ color: 'var(--green)' }}>
-                {data.boosters.totalLanded}
-                <small>/{data.boosters.totalAttempts} tentatives</small>
+                {formatNumber(data.boosters.totalLanded, 0)}
+                <small>{t('stats.attempts', { count: data.boosters.totalAttempts })}</small>
               </span>
             </div>
             <div className="stat-boosters__card">
-              <span className="stat-boosters__label">Taux d'atterrissage</span>
+              <span className="stat-boosters__label">{t('stats.landingRate')}</span>
               <span className="stat-boosters__value" style={{ color: 'var(--amber)' }}>
-                {formatRate(data.boosters.landingRate)}
-                <small>%</small>
+                {formatPercent(data.boosters.landingRate, 2)}
               </span>
             </div>
             <div className="stat-boosters__card">
-              <span className="stat-boosters__label">Record de vol</span>
+              <span className="stat-boosters__label">{t('stats.recordFlights')}</span>
               <span className="stat-boosters__value" style={{ color: 'var(--blue)' }}>
-                {data.boosters.recordFlights}
-                <small> vols · {data.boosters.recordBooster}</small>
+                {formatNumber(data.boosters.recordFlights, 0)}
+                <small> {t('common.flightsWord', { count: data.boosters.recordFlights })} · {data.boosters.recordBooster}</small>
               </span>
             </div>
           </div>

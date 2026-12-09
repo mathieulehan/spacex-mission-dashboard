@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SuccessRateByRocketPanel } from './SuccessRateByRocket'
+import { LocaleProvider } from './i18n/LocaleProvider'
 import { normalizeSuccessRateByRocket } from './api'
 
 const PAYLOAD = {
@@ -55,7 +56,9 @@ function renderPanel() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
-      <SuccessRateByRocketPanel />
+      <LocaleProvider initialLocale="fr">
+        <SuccessRateByRocketPanel />
+      </LocaleProvider>
     </QueryClientProvider>,
   )
 }
@@ -82,7 +85,7 @@ describe('SuccessRateByRocketPanel', () => {
     expect(screen.getByText('—')).toBeInTheDocument()
     expect(document.body.textContent).not.toMatch(/NaN|undefined|Infinity/)
     const track = screen.getByRole('img', {
-      name: /Falcon 9 : 99,85 % de succès \(649 sur 650/,
+      name: /Falcon 9 : 99,85\s% de succès \(649 sur 650/,
     })
     expect(track).toBeInTheDocument()
   })

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import rawStats from './test/fixtures/stats-api.json'
-import { formatSnapshotDate, normalizeStats, statsSourceLabel } from './statsContract'
+import {
+  formatSnapshotDate,
+  normalizeStats,
+  statsSourceKind,
+  statsSourceLabel,
+} from './statsContract'
 
 describe('normalizeStats — contrat /api/stats ↔ UI', () => {
   it("mappe le payload réel vers les alias consommés par l'UI", () => {
@@ -36,14 +41,20 @@ describe('normalizeStats — contrat /api/stats ↔ UI', () => {
     const stats = normalizeStats(rawStats)
     expect(stats.stale).toBe(true)
     expect(stats.fetchedAt).toBe('2026-09-20T12:00:00.000Z')
-    expect(formatSnapshotDate(stats.fetchedAt)).toBe('20/09/2026')
-    expect(statsSourceLabel(stats)).toBe('Instantané de secours du 20/09/2026.')
-    expect(statsSourceLabel(stats)).not.toContain('The Space Devs')
+    // Locale épinglée (D8) : FR puis EN, jamais navigator jsdom.
+    expect(formatSnapshotDate(stats.fetchedAt, 'fr')).toBe('20/09/2026')
+    expect(formatSnapshotDate(stats.fetchedAt, 'en')).toBe('Sep 20, 2026')
+    expect(statsSourceKind(stats)).toBe('fallback')
+    expect(statsSourceLabel(stats, 'fr')).toBe('Instantané de secours du 20/09/2026.')
+    expect(statsSourceLabel(stats, 'en')).toBe('Fallback snapshot from Sep 20, 2026.')
+    expect(statsSourceLabel(stats, 'fr')).not.toContain('The Space Devs')
   })
 
   it('cite The Space Devs uniquement quand la source le déclare', () => {
     const stats = normalizeStats({ ...rawStats, stale: false, source: 'api' })
-    expect(statsSourceLabel(stats)).toContain('The Space Devs')
+    expect(statsSourceKind(stats)).toBe('api')
+    expect(statsSourceLabel(stats, 'fr')).toContain('The Space Devs')
+    expect(statsSourceLabel(stats, 'fr')).not.toContain('Instantané')
   })
 
   it('échoue bruyamment si un champ requis manque', () => {

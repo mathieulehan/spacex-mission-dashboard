@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { positionToCartesian } from './earth-geometry'
 import { WORLD_POLYGONS } from './earth-geography'
 import { useReducedMotion } from './useReducedMotion'
+import { useLocale } from './i18n/localeContext'
 import type { StarlinkSummary } from './types'
 
 function createEarthTexture() {
@@ -69,6 +70,7 @@ function createEarthTexture() {
 }
 
 export function EarthGlobe({ data }: { data: StarlinkSummary }) {
+  const { t, formatNumber } = useLocale()
   const hostRef = useRef<HTMLDivElement>(null)
   const [renderError, setRenderError] = useState(false)
   // L'auto-rotation est une animation JS : la règle CSS `prefers-reduced-motion`
@@ -235,13 +237,11 @@ export function EarthGlobe({ data }: { data: StarlinkSummary }) {
       className="earth-globe"
       ref={hostRef}
       role="img"
-      aria-label={`Interactive 3D Earth with ${data.positions.length} calculated Starlink positions`}
-      title="Points verts = positions calculées des satellites Starlink. Ces positions sont des estimations basées sur les éléments orbitaux publiés — ce n'est pas un suivi en temps réel. Le modèle utilisé est un Keplerian simplifié (pas SGP4), l'erreur est de l'ordre de plusieurs km."
+      aria-label={t('starlink.globeAria', { count: formatNumber(data.positions.length) })}
+      title={t('starlink.positionTooltip')}
     >
-      {renderError && (
-        <p>3D rendering is unavailable in this browser. Orbital metrics remain available below.</p>
-      )}
-      <span>Drag to rotate</span>
+      {renderError && <p>{t('starlink.globeError')}</p>}
+      <span>{t('starlink.globeDrag')}</span>
     </div>
   )
 }

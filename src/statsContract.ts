@@ -11,6 +11,7 @@
  * Aucun composant ne doit lire un champ brut ou bricolé de /api/stats.
  */
 import { z } from 'zod'
+import { formatSnapshotDateFor, translate, type Locale } from './i18n/format'
 import type { LaunchPerYear, Stats } from './types'
 
 const finite = z.number().finite()
@@ -308,32 +309,40 @@ export function normalizeStats(raw: unknown): Stats {
   }
 }
 
-/** Date du snapshot, au format françaisJJ/MM/AAAA, en UTC. */
-export function formatSnapshotDate(fetchedAt: string): string {
-  const date = new Date(fetchedAt)
-  if (Number.isNaN(date.getTime())) return 'date inconnue'
-  return date.toLocaleDateString('fr-FR', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    timeZone: 'UTC',
-  })
+/**
+ * Date du snapshot dans la locale active (D6), en UTC :
+ * FR `26/11/2026`, EN `Nov 26, 2026`. Date invalide → libellé dictionnaire.
+ * Le contrat ne renvoie plus de phrase : l’UI compose via dictionnaire (D6) —
+ * `statsSourceLabel` ci-dessous n’est qu’un raccourci de compatibilité.
+ */
+export function formatSnapshotDate(fetchedAt: string, locale: Locale = 'en'): string {
+  return formatSnapshotDateFor(locale, fetchedAt) ?? translate(locale, 'stats.unknownDate')
+}
+
+export type StatsSourceKind = 'fallback' | 'api' | 'spacexnow' | 'generic'
+
+/** Nature de la provenance, sans libellé : l’UI choisit la clé dictionnaire. */
+export function statsSourceKind(data: Stats): StatsSourceKind {
+  if (data.stale || data.source === 'fallback') return 'fallback'
+  if (data.source === 'api') return 'api'
+  if (data.source === 'spacexnow') return 'spacexnow'
+  return 'generic'
+}
+
+const SOURCE_LABEL_KEYS: Record<StatsSourceKind, 'stats.sourceFallback' | 'stats.sourceApi' | 'stats.sourceSpacexnow' | 'stats.sourceGeneric'> = {
+  fallback: 'stats.sourceFallback',
+  api: 'stats.sourceApi',
+  spacexnow: 'stats.sourceSpacexnow',
+  generic: 'stats.sourceGeneric',
 }
 
 /**
- * Libellé de provenance : un snapshot de secours est toujours annoncé comme
- * tel, et on ne cite The Space Devs que si l'API le déclare explicitement.
+ * Libellé de provenance complet (compatibilité tests/appels purs) : un
+ * snapshot de secours est toujours annoncé comme tel, et on ne cite
+ * The Space Devs que si l’API le déclare explicitement.
  */
-export function statsSourceLabel(data: Stats): string {
-  const date = formatSnapshotDate(data.fetchedAt)
-  if (data.stale || data.source === 'fallback') {
-    return `Instantané de secours du ${date}.`
-  }
-  if (data.source === 'api') {
-    return `Données mises à jour depuis l'API The Space Devs le ${date}.`
-  }
-  if (data.source === 'spacexnow') {
-    return `Données spacexnow du ${date}.`
-  }
-  return `Données mises à jour le ${date}.`
+export function statsSourceLabel(data: Stats, locale: Locale = 'en'): string {
+  return translate(locale, SOURCE_LABEL_KEYS[statsSourceKind(data)], {
+    date: formatSnapshotDate(data.fetchedAt, locale),
+  })
 }

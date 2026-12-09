@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it, vi } from 'vitest'
 import { createApp } from './app.js'
 import { DiskCache } from './disk-cache.js'
+import { PAYLOAD_DISTRIBUTION_CACHE_KEY } from './payload-distribution.js'
 import { TEST_LAUNCH_ID } from './test-launch.js'
 
 const launch = {
@@ -558,6 +559,89 @@ describe('fresh mission data API', () => {
         ]),
       )
       expect(JSON.stringify(response.body)).not.toContain('privatePayload')
+    } finally {
+      await rm(directory, { recursive: true })
+    }
+  })
+
+  it('reports the v2 payload-distribution entry in /api/cache after a successful refresh', async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'cache-payload-v2-'))
+    const cachePath = path.join(directory, 'mission-data.sqlite')
+    try {
+      // Ligne v1 orpheline du pré-#32 : présente en base mais plus jamais
+      // écrite par le service — /api/cache ne doit jamais la rapporter.
+      const orphanFetchedAt = Date.now() - 26 * 60 * 60 * 1_000
+      new DiskCache(cachePath).set(
+        'll2:payload-distribution',
+        { orphan: true },
+        orphanFetchedAt,
+      )
+
+      const payloadsPage = {
+        count: 1,
+        next: null,
+        results: [
+          {
+            id: 1,
+            type: { name: 'Communications Satellite' },
+            operator: { name: 'SpaceX' },
+            manufacturer: { name: 'SpaceX' },
+          },
+        ],
+      }
+      const flightsPage = {
+        count: 1,
+        next: null,
+        results: [
+          {
+            payload: { id: 1 },
+            destination: 'Low Earth Orbit',
+            launch: { mission: { orbit: { name: 'LEO', abbrev: 'LEO' } } },
+          },
+        ],
+      }
+      const fetchMock = vi.fn<typeof fetch>(async (input) => {
+        const url = String(input)
+        if (url.includes('/payloads/')) {
+          return new Response(JSON.stringify(payloadsPage), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          })
+        }
+        if (url.includes('/payload_flights/')) {
+          return new Response(JSON.stringify(flightsPage), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          })
+        }
+        throw new Error(`Unexpected fetch: ${url}`)
+      })
+      const app = createApp({ fetchImpl: fetchMock, ll2CachePath: cachePath })
+
+      const before = Date.now()
+      const payload = await request(app)
+        .get('/api/stats/payload-distribution')
+        .expect(200)
+      const after = Date.now()
+      expect(payload.body).toMatchObject({
+        fetchedCount: 1,
+        orbitKnownCount: 1,
+        stale: false,
+        source: 'll2',
+      })
+
+      const cacheStatus = await request(app).get('/api/cache').expect(200)
+      const source = cacheStatus.body.sources.find(
+        (entry: { key: string }) => entry.key === PAYLOAD_DISTRIBUTION_CACHE_KEY,
+      )
+
+      expect(source).toBeTruthy()
+      const fetchedAt = Date.parse(source.fetchedAt)
+      expect(fetchedAt).toBeGreaterThanOrEqual(before)
+      expect(fetchedAt).toBeLessThanOrEqual(after)
+      expect(source.fresh).toBe(true)
+      expect(Date.parse(source.refreshAfter)).toBe(fetchedAt + 6 * 60 * 60 * 1_000)
+      expect(source.sizeBytes).toBeGreaterThan(0)
     } finally {
       await rm(directory, { recursive: true })
     }

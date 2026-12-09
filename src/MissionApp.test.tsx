@@ -3,6 +3,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FALLBACK_STATS, missionApi, statsApi } from './api'
+import { LocaleProvider } from './i18n/LocaleProvider'
 import MissionApp from './MissionApp'
 import type { Events } from './types'
 import {
@@ -28,13 +29,16 @@ vi.mock('./api', async (importOriginal) => {
   }
 })
 
-function renderApp() {
+function renderApp(locale: 'en' | 'fr' = 'en') {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
+  // Locale épinglée (D8) : EN par défaut pour les assertions historiques.
   return render(
     <QueryClientProvider client={client}>
-      <MissionApp />
+      <LocaleProvider initialLocale={locale}>
+        <MissionApp />
+      </LocaleProvider>
     </QueryClientProvider>,
   )
 }
@@ -107,7 +111,7 @@ describe('MissionApp', () => {
     expect(
       await screen.findByRole('heading', { name: 'Boosters' }),
     ).toBeInTheDocument()
-    expect(screen.getByText('Taux d\'atterrissage global')).toBeInTheDocument()
+    expect(screen.getByText('Overall landing rate')).toBeInTheDocument()
     expect(screen.getByRole('table')).toBeInTheDocument()
     expect(screen.getByText('B1067')).toBeInTheDocument()
   })
@@ -118,11 +122,13 @@ describe('MissionApp', () => {
     )
     renderApp()
 
+    // D6 : message générique localisé, jamais le message technique brut.
     expect(
-      await screen.findByText('Space-Track rate limit active', undefined, {
+      await screen.findByText('The data could not be retrieved. Please try again.', undefined, {
         timeout: 3_000,
       }),
     ).toBeInTheDocument()
+    expect(screen.queryByText('Space-Track rate limit active')).not.toBeInTheDocument()
     expect(
       await screen.findByRole('heading', {
         name: 'Roman Space Telescope',
@@ -163,7 +169,7 @@ describe('MissionApp', () => {
 
     const eventSearch = screen.getByRole('searchbox', { name: 'Search events' })
     await user.type(eventSearch, 'crew')
-    expect(screen.getByText('Aucun événement ne correspond à ces filtres.')).toBeInTheDocument()
+    expect(screen.getByText('No events match these filters.')).toBeInTheDocument()
   })
 
   it('opens rich mission details inside the app', async () => {
@@ -195,13 +201,15 @@ describe('MissionApp', () => {
       }),
     ).toBeInTheDocument()
     expect(screen.getAllByText('60% favorable')).toHaveLength(2)
+    // D6 : le message technique brut n’est jamais affiché à l’écran.
+    expect(screen.queryByText('LL2 rate limited')).not.toBeInTheDocument()
     expect(screen.getByText('Launch Complex 39A')).toBeInTheDocument()
   })
 
   it('renders the mobile bottom navigation alongside the desktop nav', () => {
     renderApp()
 
-    const mobileNav = screen.getByRole('navigation', { name: 'Navigation principale' })
+    const mobileNav = screen.getByRole('navigation', { name: 'Main navigation' })
     expect(mobileNav).toBeInTheDocument()
     expect(mobileNav).toBeVisible()
     expect(within(mobileNav).getAllByRole('link')).toHaveLength(4)
@@ -221,10 +229,10 @@ describe('MissionApp', () => {
 
     expect(document.querySelector('section#events')).toBeNull()
     expect(screen.queryByRole('heading', { name: 'Upcoming events' })).not.toBeInTheDocument()
-    expect(screen.queryByText(/Aucun événement à venir/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/no upcoming events in the latest response/)).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Events' })).not.toBeInTheDocument()
-    const mobileNav = screen.getByRole('navigation', { name: 'Navigation principale' })
-    expect(within(mobileNav).queryByRole('link', { name: 'Événements' })).not.toBeInTheDocument()
+    const mobileNav = screen.getByRole('navigation', { name: 'Main navigation' })
+    expect(within(mobileNav).queryByRole('link', { name: 'Events' })).not.toBeInTheDocument()
     expect(within(mobileNav).getAllByRole('link')).toHaveLength(3)
     // Les autres sections restent rendues (le trou « 02 » est accepté).
     expect(screen.getByRole('heading', { name: 'Mission manifest' })).toBeInTheDocument()
@@ -251,16 +259,16 @@ describe('MissionApp', () => {
     expect(await screen.findByText(notice)).toBeInTheDocument()
     expect(
       screen.getByText(
-        'Données pas à jour : aucun événement à venir dans la dernière réponse reçue.',
+        'Stale data: no upcoming events in the latest response received.',
       ),
     ).toBeInTheDocument()
     // La section et ses entrées de nav restent visibles : jamais d'ancre morte.
-    expect(screen.getByRole('link', { name: 'Events' })).toBeInTheDocument()
-    const mobileNav = screen.getByRole('navigation', { name: 'Navigation principale' })
-    expect(within(mobileNav).getByRole('link', { name: 'Événements' })).toBeInTheDocument()
+    expect(screen.getAllByRole('link', { name: 'Events' }).length).toBeGreaterThan(0)
+    const mobileNav = screen.getByRole('navigation', { name: 'Main navigation' })
+    expect(within(mobileNav).getByRole('link', { name: 'Events' })).toBeInTheDocument()
 
     const callsBefore = vi.mocked(missionApi.events).mock.calls.length
-    await user.click(screen.getByRole('button', { name: 'Réessayer' }))
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
     await waitFor(() =>
       expect(vi.mocked(missionApi.events).mock.calls.length).toBeGreaterThan(callsBefore),
     )
@@ -271,9 +279,9 @@ describe('MissionApp', () => {
     renderApp()
 
     expect(await screen.findByRole('heading', { name: 'Upcoming events' })).toBeInTheDocument()
-    expect(screen.getAllByLabelText('Chargement des données').length).toBeGreaterThan(0)
-    expect(screen.getByRole('link', { name: 'Events' })).toBeInTheDocument()
-    const mobileNav = screen.getByRole('navigation', { name: 'Navigation principale' })
+    expect(screen.getAllByLabelText('Loading data').length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('link', { name: 'Events' }).length).toBeGreaterThan(0)
+    const mobileNav = screen.getByRole('navigation', { name: 'Main navigation' })
     expect(within(mobileNav).getAllByRole('link')).toHaveLength(4)
   })
 
@@ -281,11 +289,15 @@ describe('MissionApp', () => {
     vi.mocked(missionApi.events).mockRejectedValue(new Error('LL2 events unavailable'))
     renderApp()
 
-    expect(await screen.findByText('LL2 events unavailable', undefined, { timeout: 3_000 })).toBeInTheDocument()
+    // D6 : erreur technique brute jamais affichée, message générique localisé.
+    expect(
+      await screen.findByText('The data could not be retrieved. Please try again.', undefined, { timeout: 3_000 }),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('LL2 events unavailable')).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Upcoming events' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Events' })).toBeInTheDocument()
-    const mobileNav = screen.getByRole('navigation', { name: 'Navigation principale' })
-    expect(within(mobileNav).getByRole('link', { name: 'Événements' })).toBeInTheDocument()
+    expect(screen.getAllByRole('link', { name: 'Events' }).length).toBeGreaterThan(0)
+    const mobileNav = screen.getByRole('navigation', { name: 'Main navigation' })
+    expect(within(mobileNav).getByRole('link', { name: 'Events' })).toBeInTheDocument()
   })
 
   it('labels the section as the LL2 events calendar, not SpaceX launches', async () => {
@@ -297,5 +309,30 @@ describe('MissionApp', () => {
     expect(
       screen.queryByText('Static fires, mission milestones, and other SpaceX activity.'),
     ).not.toBeInTheDocument()
+  })
+
+  it('bascule FR → EN via le toggle du header sans rechargement ni perte du dialog', async () => {
+    const user = userEvent.setup()
+    renderApp('fr')
+
+    expect(
+      await screen.findByText('Prochaine mission SpaceX'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Performance SpaceX' })).toBeInTheDocument()
+    const mobileNavFr = screen.getByRole('navigation', { name: 'Navigation principale' })
+    expect(within(mobileNavFr).getByRole('link', { name: 'Événements' })).toBeInTheDocument()
+
+    // Dialog ouvert conservé pendant la bascule (D8).
+    await user.click(await screen.findByRole('button', { name: /Détails de la mission/ }))
+    expect(await screen.findByRole('dialog', { name: 'Roman Space Telescope' })).toBeInTheDocument()
+
+    const enButton = screen.getByRole('button', { name: 'EN' })
+    await user.click(enButton)
+
+    expect(screen.getByRole('dialog', { name: 'Roman Space Telescope' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'SpaceX Performance' })).toBeInTheDocument()
+    expect(document.documentElement.lang).toBe('en')
+    expect(document.title).toBe('SpaceX Mission Data')
+    expect(enButton).toHaveFocus()
   })
 })

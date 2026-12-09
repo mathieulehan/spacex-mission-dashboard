@@ -9,6 +9,52 @@
     />
     <meta name="theme-color" content="#05070b" />
     <title>SpaceX Mission Data</title>
+    <!-- Anti-flash i18n (D2) : même algorithme que src/i18n/format.ts detectLocale
+         (localStorage manuel > navigator.languages itératif > EN ; détection
+         jamais persistée). Garder synchronisé avec detectLocale. -->
+    <script>
+      ;(function () {
+        var locale = 'en'
+        var stored = null
+        try {
+          stored = localStorage.getItem('spacex-locale')
+        } catch (e) {}
+        if (stored === 'fr' || stored === 'en') {
+          locale = stored
+        } else {
+          if (stored !== null) {
+            try {
+              localStorage.removeItem('spacex-locale')
+            } catch (e) {}
+          }
+          var languages = navigator.languages || [navigator.language]
+          for (var i = 0; i < languages.length; i++) {
+            var lang = String(languages[i]).toLowerCase()
+            if (lang.indexOf('fr') === 0) {
+              locale = 'fr'
+              break
+            }
+            if (lang.indexOf('en') === 0) {
+              locale = 'en'
+              break
+            }
+          }
+        }
+        document.documentElement.lang = locale
+        document.documentElement.dataset.locale = locale
+        var titles = {
+          fr: 'SpaceX Mission Data — Données des missions',
+          en: 'SpaceX Mission Data',
+        }
+        var descriptions = {
+          fr: 'Suivez les prochaines missions SpaceX et explorez les éléments orbitaux Starlink.',
+          en: 'Track upcoming SpaceX missions and explore Starlink orbital elements.',
+        }
+        document.title = titles[locale]
+        var meta = document.querySelector('meta[name="description"]')
+        if (meta) meta.setAttribute('content', descriptions[locale])
+      })()
+    </script>
     <!-- Favicon -->
     <link rel="icon" type="image/svg+xml" href="/public/favicon.svg" />
     <link rel="icon" type="image/x-icon" href="/public/favicon.ico" />

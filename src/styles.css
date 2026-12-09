@@ -83,6 +83,38 @@ nav a:hover, footer > a:hover { color: white; }
   background: var(--green);
   box-shadow: 0 0 12px var(--green);
 }
+/* Cluster droite du header (D3) : pastille source + toggle segmenté FR|EN. */
+.header-cluster {
+  display: flex;
+  justify-self: end;
+  align-items: center;
+  gap: 14px;
+}
+.language-toggle {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--panel-light);
+  border: 1px solid var(--line);
+}
+.language-toggle__button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: 700 .72rem 'Space Mono', monospace;
+  letter-spacing: .08em;
+  cursor: pointer;
+}
+.language-toggle__button[aria-pressed='true'] {
+  background: #f4f7fb;
+  color: #05070b;
+}
+.language-toggle__button:active { scale: .97; }
 
 .hero-section {
   display: grid;

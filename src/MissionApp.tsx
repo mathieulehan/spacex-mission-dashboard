@@ -744,7 +744,9 @@ const CACHE_SOURCE_LABEL_KEYS: Record<string, TKey> = {
   'll2:events': 'dataStatus.source.ll2Events',
   'spacetrack:starlink': 'dataStatus.source.spacetrackStarlink',
   'll2:success-rate-by-rocket': 'dataStatus.source.ll2SuccessRate',
-  'll2:payload-distribution': 'dataStatus.source.ll2PayloadDistribution',
+  // Clé réelle renvoyée par /api/cache (constante PAYLOAD_DISTRIBUTION_CACHE_KEY
+  // côté serveur) ; en cas de divergence, repli sur le label serveur.
+  'll2:payload-distribution:v2': 'dataStatus.source.ll2PayloadDistribution',
 }
 
 function CacheStatusSection() {

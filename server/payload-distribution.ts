@@ -26,7 +26,16 @@ import { UpstreamError } from './upstream.js'
 // ---------------------------------------------------------------------------
 
 const CACHE_TTL_MS = 6 * 60 * 60 * 1_000
-const FAILURE_COOLDOWN_MS = 60 * 60 * 1_000
+// Cooldown après échec de `fetchPayloads`, croissant entre échecs
+// consécutifs : 1 h, 2 h, 4 h… plafonné à 6 h (= TTL), même patron que
+// success-rate (#36). Le `retryAt` d'un 429 (premier créneau libéré côté
+// LL2) est une borne BASSE seulement : un refresh a besoin de ses deux
+// pages dans la même fenêtre de quota — retenter dès le premier créneau
+// libre peut boucler (page payloads OK puis vols en 429, rien de caché,
+// refresh complet retenté) et re-brûler le quota anonyme partagé.
+// Reset au premier succès.
+const FAILURE_COOLDOWN_BASE_MS = 60 * 60 * 1_000
+const FAILURE_COOLDOWN_MAX_MS = 6 * 60 * 60 * 1_000
 export const PAYLOAD_DISTRIBUTION_CACHE_KEY = 'll2:payload-distribution:v2'
 const CACHE_KEY = PAYLOAD_DISTRIBUTION_CACHE_KEY
 // Garde-fous de pagination : 5 pages × 100 = 500 payloads / vols maximum
@@ -325,6 +334,7 @@ async function retryAtFromResponse(response: Response): Promise<number | null> {
 
 export class PayloadDistributionService {
   private blockedUntil = 0
+  private consecutiveFailures = 0
   private inFlight: Promise<{ value: PayloadDistributionPayload; stale: boolean }> | null = null
 
   constructor(
@@ -356,6 +366,7 @@ export class PayloadDistributionService {
     this.inFlight = this.refresh()
       .then(async ({ value, orbitOk }) => {
         this.blockedUntil = 0
+        this.consecutiveFailures = 0
         // Ne pas figer en cache un résultat entièrement dégradé (0 orbite
         // connue) : sinon le 0 serait servi 6 h. On retentera à la requête
         // suivante, en rendant le résultat honnêtement stale.
@@ -365,9 +376,17 @@ export class PayloadDistributionService {
         return { value: { ...value, stale: !orbitOk }, stale: !orbitOk }
       })
       .catch(async (error: unknown) => {
+        this.consecutiveFailures++
+        const backoffMs = Math.min(
+          FAILURE_COOLDOWN_BASE_MS * 2 ** (this.consecutiveFailures - 1),
+          FAILURE_COOLDOWN_MAX_MS,
+        )
         const retryAt =
           error instanceof UpstreamError ? error.retryAt : null
-        this.blockedUntil = retryAt ?? Date.now() + FAILURE_COOLDOWN_MS
+        // Borne basse = retryAt parsé (1er créneau libre) ; le backoff
+        // croissant laisse le quota se reconstituer avant de retenter
+        // un refresh complet. Aucun cache écrit sur échec (inchangé).
+        this.blockedUntil = Math.max(Date.now() + backoffMs, retryAt ?? 0)
         console.warn(
           JSON.stringify({
             timestamp: new Date().toISOString(),

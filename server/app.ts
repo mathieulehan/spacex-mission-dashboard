@@ -28,7 +28,10 @@ import { TursoCache } from './turso-cache.js'
 import { UpstreamClient, UpstreamError } from './upstream.js'
 import { StatsService } from './stats.js'
 import { LL2BoosterService } from './ll2-booster-service.js'
-import { PayloadDistributionService } from './payload-distribution.js'
+import {
+  PAYLOAD_DISTRIBUTION_CACHE_KEY,
+  PayloadDistributionService,
+} from './payload-distribution.js'
 import { SuccessRateService } from './success-rate.js'
 import { LL2_BASE_URL, ll2Headers } from './ll2-config.js'
 
@@ -193,7 +196,9 @@ export function createApp(options: AppOptions = {}) {
         ttlMs: 6 * 60 * 60 * 1_000,
       },
       {
-        key: 'll2:payload-distribution',
+        // Clé réelle du cache du service (constante partagée) : un littéral
+        // dupliqué ici a désynchronisé le reporting lors du bump v1→v2 (#32).
+        key: PAYLOAD_DISTRIBUTION_CACHE_KEY,
         label: 'LL2 payload distribution',
         ttlMs: 6 * 60 * 60 * 1_000,
       },
@@ -204,7 +209,7 @@ export function createApp(options: AppOptions = {}) {
           ? starlink.getRetryAt()
           : key === 'll2:success-rate-by-rocket'
             ? successRateService.getRetryAt()
-            : key === 'll2:payload-distribution'
+            : key === PAYLOAD_DISTRIBUTION_CACHE_KEY
               ? payloadDistributionService.getRetryAt()
               : ll2RetryAt.get(key) ?? null
       const refreshAt = entry ? entry.fetchedAt + ttlMs : Date.now()
